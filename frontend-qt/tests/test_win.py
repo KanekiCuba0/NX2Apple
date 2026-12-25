@@ -4298,6 +4298,14 @@ class WindowsBuildFixesTest(unittest.TestCase):
         fn_map = {n.name: n for n in ob_cls.body if isinstance(n, ast.FunctionDef)}
         for req in ('_clear_body', '_step1_row_meta', '_render_step', 'done'):
             self.assertIn(req, fn_map)
+        # The dialog's class constants (_render_step reads TOTAL_STEPS / STEP_NAME_KEYS):
+        # take them from the source so the fake cannot drift from the real step count.
+        ob_consts = {
+            n.targets[0].id: ast.literal_eval(n.value)
+            for n in ob_cls.body
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+        }
+        self.assertEqual(ob_consts['TOTAL_STEPS'], len(ob_consts['STEP_NAME_KEYS']))
 
         class FakeWidget:
             def __init__(self, text=''):
@@ -4392,6 +4400,10 @@ class WindowsBuildFixesTest(unittest.TestCase):
                     @staticmethod
                     def widget():
                         return w if isinstance(w, FakeWidget) else None
+
+                    @staticmethod
+                    def layout():
+                        return w if isinstance(w, FakeLayout) else None
                 return _Item()
 
         class FakeCardGroup(FakeWidget):
@@ -4463,6 +4475,8 @@ class WindowsBuildFixesTest(unittest.TestCase):
                 self._install_all_running = True
 
         class FakeOnboarding:
+            TOTAL_STEPS = ob_consts['TOTAL_STEPS']
+            STEP_NAME_KEYS = ob_consts['STEP_NAME_KEYS']
             _clear_body = ns['_clear_body']
             _step1_row_meta = ns['_step1_row_meta']
             _render_step = ns['_render_step']
@@ -4470,7 +4484,7 @@ class WindowsBuildFixesTest(unittest.TestCase):
 
             def __init__(self, model):
                 self.m = model
-                self.step = 1
+                self.step = 2   # Welcome, Platform, then the background-tools step
                 self._step1_sig = None
                 self._step1_widgets = {}
                 self.step_badge = FakeWidget()

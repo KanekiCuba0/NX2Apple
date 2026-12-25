@@ -315,6 +315,21 @@ class HeadlessCiModelAndOnboardingRegressionTests(unittest.TestCase):
             if app is not None:
                 app.processEvents()
 
+    def _wait_until(self, predicate, timeout: float = 5.0) -> bool:
+        """Poll `predicate` (pumping Qt events) until it holds or `timeout` passes.
+
+        The model clears `running` / `drive_copying` on the worker thread just before
+        it emits `finished` / `driveCopyFinished`, so a test that only waits for the
+        flag can read the event lists before the emit lands (an empty list on a
+        loaded CI runner). Wait for the event itself; the assertions stay as strict.
+        """
+        deadline = time.monotonic() + timeout
+        while not predicate() and time.monotonic() < deadline:
+            self._pump()
+            time.sleep(0.01)
+        self._pump()
+        return bool(predicate())
+
     def _build_isolated_model(self):
         from nspb_qt import library as lib
         model_mod, using_stub, cleanup_stub = _load_model_with_qt_fallback()
@@ -439,6 +454,8 @@ class HeadlessCiModelAndOnboardingRegressionTests(unittest.TestCase):
                 time.sleep(0.02)
             elapsed = time.monotonic() - t_cancel
             self._pump()
+            # `running` flips just before `finished` is emitted on the worker thread
+            self._wait_until(lambda: bool(finished_results), timeout=2.0)
 
             try:
                 self.assertFalse(m.running, 'm.running stayed True after cancel_build (worker stuck on stdout)')
@@ -499,11 +516,9 @@ class HeadlessCiModelAndOnboardingRegressionTests(unittest.TestCase):
         self.assertEqual(m.drive_copy_game, 'Super Mario Odyssey')
         self.assertLess(time.monotonic() - t0, 0.2, 'start_drive_copy blocked caller thread')
 
-        deadline = time.monotonic() + 5.0
-        while m.drive_copying and time.monotonic() < deadline:
-            self._pump()
-            time.sleep(0.01)
-        self._pump()
+        # `drive_copying` flips just before `driveCopyFinished` is emitted, and the
+        # progress emits precede it on the worker thread, so wait for the finish event
+        self._wait_until(lambda: bool(finish_events))
 
         self.assertFalse(m.drive_copying)
         self.assertTrue(progress_events)
@@ -558,11 +573,7 @@ class HeadlessCiModelAndOnboardingRegressionTests(unittest.TestCase):
             self.assertTrue(m.drive_copy_cancelling)
             allow_next.set()
 
-            deadline = time.monotonic() + 5.0
-            while m.drive_copying and time.monotonic() < deadline:
-                self._pump()
-                time.sleep(0.01)
-            self._pump()
+            self._wait_until(lambda: bool(finish_events))
 
         self.assertEqual(finish_events[-1][:2], (False, True))
         self.assertFalse((drive_cancel / 'Super Mario Odyssey' / 'Super Mario Odyssey.img').exists())
@@ -608,11 +619,7 @@ class HeadlessCiModelAndOnboardingRegressionTests(unittest.TestCase):
         finish_events.clear()
         with mock.patch('builtins.open', side_effect=failing_open):
             self.assertTrue(m.start_drive_copy(str(drive_err)))
-            deadline = time.monotonic() + 5.0
-            while m.drive_copying and time.monotonic() < deadline:
-                self._pump()
-                time.sleep(0.01)
-            self._pump()
+            self._wait_until(lambda: bool(finish_events))
 
         self.assertEqual(finish_events[-1][:2], (False, False))
         self.assertIn('No space left on external drive', finish_events[-1][2])
@@ -631,6 +638,14 @@ class HeadlessCiModelAndOnboardingRegressionTests(unittest.TestCase):
             if isinstance(n, ast.ClassDef) and n.name == 'OnboardingDialog'
         )
         fn_map = {n.name: n for n in ob_cls.body if isinstance(n, ast.FunctionDef)}
+        # The dialog's class constants (_render_step reads TOTAL_STEPS / STEP_NAME_KEYS):
+        # take them from the source so the fake cannot drift from the real step count.
+        ob_consts = {
+            n.targets[0].id: ast.literal_eval(n.value)
+            for n in ob_cls.body
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+        }
+        self.assertEqual(ob_consts['TOTAL_STEPS'], len(ob_consts['STEP_NAME_KEYS']))
 
         class FakeWidget:
             def __init__(self, text: str = '') -> None:
@@ -723,6 +738,10 @@ class HeadlessCiModelAndOnboardingRegressionTests(unittest.TestCase):
                     @staticmethod
                     def widget():
                         return w if isinstance(w, FakeWidget) else None
+
+                    @staticmethod
+                    def layout():
+                        return w if isinstance(w, FakeLayout) else None
                 return _Item()
 
         class FakeCardGroup(FakeWidget):
@@ -798,6 +817,8 @@ class HeadlessCiModelAndOnboardingRegressionTests(unittest.TestCase):
                 self._install_all_running = True
 
         class FakeOnboarding:
+            TOTAL_STEPS = ob_consts['TOTAL_STEPS']
+            STEP_NAME_KEYS = ob_consts['STEP_NAME_KEYS']
             _clear_body = ns['_clear_body']
             _step1_row_meta = ns['_step1_row_meta']
             _render_step = ns['_render_step']
@@ -805,7 +826,7 @@ class HeadlessCiModelAndOnboardingRegressionTests(unittest.TestCase):
 
             def __init__(self, model) -> None:
                 self.m = model
-                self.step = 1
+                self.step = 2   # Welcome, Platform, then the background-tools step
                 self._step1_sig = None
                 self._step1_widgets: dict = {}
                 self.step_badge = FakeWidget()
@@ -971,8 +992,9 @@ if HAS_QT:
                 w.drive_copy_btn.click()
                 allow_continue.set()
 
+                # `drive_copying` flips before the queued finished handler updates the UI
                 deadline = time.monotonic() + 5.0
-                while m.drive_copying and time.monotonic() < deadline:
+                while (m.drive_copying or w.step3_sub.text() != m.t('msg.stopped')) and time.monotonic() < deadline:
                     self.app.processEvents()
                     time.sleep(0.01)
                 self.app.processEvents()
@@ -1000,7 +1022,7 @@ if HAS_QT:
             m.base_path = str(self.root / f'Breath of the Wild [{tid2}].nsp')
             Path(m.base_path).write_bytes(b'x')
             deadline = time.monotonic() + 5.0
-            while m.drive_copying and time.monotonic() < deadline:
+            while (m.drive_copying or not w._drive_status or w._drive_status[0] != tid1) and time.monotonic() < deadline:
                 self.app.processEvents()
                 time.sleep(0.01)
             self.app.processEvents()
