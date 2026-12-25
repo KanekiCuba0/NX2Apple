@@ -302,7 +302,7 @@ class QtUiPolishTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             m, w = self._make_window(Path(td), width=1120, height=780)
             self.assertEqual(w.setup_goto_btn.objectName(), 'creamOutlinePill')
-            self.assertEqual(w.pick_folder_btn.objectName(), 'creamOutlinePill')
+            self.assertEqual(w.pick_folder_btn.objectName(), 'glassPill')
             self.assertEqual(w.build_btn.objectName(), 'primary')
             buttons = [
                 w.setup_goto_btn,
@@ -571,7 +571,7 @@ class QtUiPolishTests(unittest.TestCase):
             self.assertEqual((w.minimumWidth(), w.minimumHeight()), (900, 680))
 
             # Activity bar is a taller footer; completed state dismisses
-            self.assertGreaterEqual(w.activity_bar.height(), 72)
+            self.assertEqual(w.activity_bar.height(), 48)  # Mac idle Local library line
             self.assertLessEqual(w.activity_bar.height(), 96)
             w._show_activity_done('done text', ok=True)
             self.assertFalse(w.act_dismiss_btn.isHidden())
@@ -588,7 +588,7 @@ class QtUiPolishTests(unittest.TestCase):
             self.assertEqual(w.hero.primary_btn.text(), m.t('queue.add'))
             w._on_hero_primary()
             self.assertEqual(w.hero.primary_btn.text(), m.t('library.queued'))
-            self.assertEqual(w.hero.status_lbl.text(), m.t('library.queued').upper())
+            self.assertEqual(w.hero.status_lbl.text(), m.t('library.queued'))
             m.running = False
             m._is_fast_refresh = False
             m._fast_refresh_tid = ''

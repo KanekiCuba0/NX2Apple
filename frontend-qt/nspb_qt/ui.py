@@ -101,7 +101,22 @@ from .widgets import (
     svg_chevron_left,
     svg_chevron_right,
     svg_activity,
+    svg_cube,
+    svg_eject,
+    svg_folder,
     svg_gamepad,
+    svg_hammer,
+    svg_image,
+    svg_info,
+    svg_layers,
+    svg_monitor,
+    svg_pencil,
+    svg_phone,
+    svg_refresh,
+    svg_save,
+    svg_sliders,
+    svg_trash,
+    svg_wand,
     svg_list,
     svg_search,
     svg_settings,
@@ -882,9 +897,10 @@ class MainWindow(QMainWindow):
 
         chead = QHBoxLayout()
         chead.setSpacing(14)
-        self.coll_title_lbl = QLabel(self.m.t('library.collection'))
-        self.coll_title_lbl.setStyleSheet('font-size: 18px; font-weight: 800;')
+        self.coll_title_lbl = QLabel(self.m.t('library.recent'))
+        self.coll_title_lbl.setStyleSheet('font-size: 20px; font-weight: 800;')
         chead.addWidget(self.coll_title_lbl)
+        chead.addStretch(1)
 
         self.coll_filter_seg = LauncherSegmented(
             [('owned', self.m.t('filter.owned')), ('built', self.m.t('filter.built')),
@@ -892,35 +908,46 @@ class MainWindow(QMainWindow):
             selected=self._library_filter,
         )
         self.coll_filter_seg.changed.connect(self._on_library_filter_changed)
-        chead.addWidget(self.coll_filter_seg)
+        csub = QHBoxLayout()
+        csub.setSpacing(10)
+        csub.addWidget(self.coll_filter_seg)
         self.coll_sort_seg = LauncherSegmented(
             [('recent', self.m.t('activity.sort.recent')), ('name', self.m.t('sort.name'))],
             selected=self._library_sort,
         )
         self.coll_sort_seg.changed.connect(self._on_library_sort_changed)
-        chead.addWidget(self.coll_sort_seg)
+        csub.addWidget(self.coll_sort_seg)
 
         self.coll_count_lbl = QLabel('')
         self.coll_count_lbl.setObjectName('muted')
-        chead.addWidget(self.coll_count_lbl)
-        chead.addStretch(1)
+        csub.addWidget(self.coll_count_lbl)
+        csub.addStretch(1)
 
         self.coll_batch_refresh_btn = QPushButton(self.m.t('library.refresh.batchBtnIdle'))
-        self.coll_batch_refresh_btn.setObjectName('ghost')
+        self.coll_batch_refresh_btn.setObjectName('glassPill')
+        self.coll_batch_refresh_btn.setIcon(render_svg_icon(svg_layers(style.AMBER), 14))
+        self.coll_batch_refresh_btn.setIconSize(QSize(14, 14))
         self.coll_batch_refresh_btn.setCursor(Qt.PointingHandCursor)
         self.coll_batch_refresh_btn.clicked.connect(self._on_hero_batch_refresh_clicked)
         self.coll_batch_refresh_btn.hide()
         chead.addWidget(self.coll_batch_refresh_btn)
 
+        self.coll_supported_btn = QPushButton(self.m.t('supported.title'))
+        self.coll_supported_btn.setObjectName('glassPill')
+        self.coll_supported_btn.setCursor(Qt.PointingHandCursor)
+        self.coll_supported_btn.clicked.connect(self._open_supported_games)
+        chead.addWidget(self.coll_supported_btn)
+
         self.rescan_lib_btn = QPushButton(self.m.t('library.rescan'))
         self.rescan_lib_btn.setToolTip(f"{self.m.t('library.rescan')} (Ctrl+R)")
         self.rescan_lib_btn.setObjectName('ghost')
         self.rescan_lib_btn.clicked.connect(self._rescan_library)
-        chead.addWidget(self.rescan_lib_btn)
+        csub.addWidget(self.rescan_lib_btn)
 
         self.scroll_left_btn = QPushButton('')
-        self.scroll_left_btn.setObjectName('iconBtn')
-        self.scroll_left_btn.setFixedSize(32, 32)
+        self.scroll_left_btn.setObjectName('glassPill')
+        self.scroll_left_btn.setFixedSize(36, 36)
+        self.scroll_left_btn.setStyleSheet('border-radius: 18px; padding: 0px; background: rgba(40,40,44,0.85);')
         self.scroll_left_btn.setIconSize(QSize(14, 14))
         self.scroll_left_btn.setIcon(render_svg_icon(svg_chevron_left(), 14))
         self.scroll_left_btn.setToolTip(self.m.t('library.scrollBack'))
@@ -929,8 +956,9 @@ class MainWindow(QMainWindow):
         self.scroll_left_btn.clicked.connect(lambda: self._scroll_collection(-1))
 
         self.scroll_right_btn = QPushButton('')
-        self.scroll_right_btn.setObjectName('iconBtn')
-        self.scroll_right_btn.setFixedSize(32, 32)
+        self.scroll_right_btn.setObjectName('glassPill')
+        self.scroll_right_btn.setFixedSize(36, 36)
+        self.scroll_right_btn.setStyleSheet('border-radius: 18px; padding: 0px; background: rgba(40,40,44,0.85);')
         self.scroll_right_btn.setIconSize(QSize(14, 14))
         self.scroll_right_btn.setIcon(render_svg_icon(svg_chevron_right(), 14))
         self.scroll_right_btn.setToolTip(self.m.t('library.scrollForward'))
@@ -938,9 +966,8 @@ class MainWindow(QMainWindow):
         self.scroll_right_btn.setCursor(Qt.PointingHandCursor)
         self.scroll_right_btn.clicked.connect(lambda: self._scroll_collection(1))
 
-        chead.addWidget(self.scroll_left_btn)
-        chead.addWidget(self.scroll_right_btn)
         ccol.addLayout(chead)
+        ccol.addLayout(csub)
 
         self._coll_offset = 0
         self._ensure_selected_card_visible = False
@@ -949,6 +976,10 @@ class MainWindow(QMainWindow):
         self.coll_strip = self.coll_viewport.strip
         self.coll_strip_layout = self.coll_viewport.strip_layout
         ccol.addWidget(self.coll_viewport)
+        for _arrow in (self.scroll_left_btn, self.scroll_right_btn):
+            _arrow.setParent(self.coll_viewport)
+            _arrow.raise_()
+        self._position_carousel_arrows()
 
         pcol.addWidget(coll_wrap)
         self.lib_stack.addWidget(pop)
@@ -1092,12 +1123,29 @@ class MainWindow(QMainWindow):
             self._refresh_library()
         return added
 
+    def _unverified_label(self, game: lib.LibraryGame) -> str:
+        """Mac hero second chip: shown only when the engine profiles are
+        readable and this title has none (never invented)."""
+        try:
+            cache = getattr(self, '_supported_ids_cache', None)
+            if cache is None or cache[0] != self.m.engine_path:
+                ids = {g.title_id.upper() for g in sg.list_supported(self.m.engine_path)}
+                cache = (self.m.engine_path, ids)
+                self._supported_ids_cache = cache
+            ids = cache[1]
+        except Exception:
+            return ''
+        if ids and game.title_id.upper() not in ids:
+            return self.m.t('macLibVerify.badge') + '  ⓘ'
+        return ''
+
     def _refresh_library(self) -> None:
         self._refresh_defender()
         self.lib_welcome_title.setText(self.m.t('library.empty.title'))
         self.lib_first_build_btn.setText('+ ' + self.m.t('library.firstBuild'))
         self.lib_choose_folder_btn.setText(self.m.t('builds.empty.addBuilds'))
-        self.coll_title_lbl.setText(self.m.t('library.collection'))
+        self.coll_title_lbl.setText(self.m.t('library.recent'))
+        self.coll_supported_btn.setText(self.m.t('supported.title'))
         if hasattr(self, 'empty_coll_lbl'):
             self.empty_coll_lbl.setText(self.m.t('library.collection'))
         self.coll_filter_seg.set_items(
@@ -1182,13 +1230,18 @@ class MainWindow(QMainWindow):
                 p_label = self.m.t('library.play' if not pu.IS_WIN else 'install.reveal')
                 p_en = True
             elif sel.is_ready_for_ios:
-                st_text = self.m.t('library.readyIOS')
-                st_color = style.GREEN
+                st_text = self.m.t('library.chip.iosOnly')
+                st_color = style.TEXT
                 p_label = self.m.t('install.reveal')
                 p_en = True
+            elif not (sel.inputs.get('base') or []):
+                st_text = self.m.t('ios.ui.missingDataChip')
+                st_color = style.AMBER
+                p_label = self.m.t('library.setUpBuild')
+                p_en = not self.m.running
             else:
-                st_text = self.m.t('library.notBuilt')
-                st_color = style.NEUTRAL_DOT
+                st_text = self.m.t('library.chip.notBuilt')
+                st_color = style.AMBER
                 p_label = self.m.t('library.setUpBuild')
                 p_en = not self.m.running
 
@@ -1236,7 +1289,12 @@ class MainWindow(QMainWindow):
                 refresh_note=ref_note,
                 refresh_enabled=ref_en,
                 batch_refresh_enabled=True,
+                unverified_label=self._unverified_label(sel),
+                primary_icon='hammer' if p_label == self.m.t('library.setUpBuild') else '',
             )
+            self.hero.status_chip.setToolTip(
+                self.m.t('library.readyIOS') if sel.is_ready_for_ios and not sel.has_app
+                else ('' if sel.has_any_build else self.m.t('library.notBuilt')))
             self.hero.manage_btn.show()
             self.hero.dot.show()
             self.hero.status_lbl.show()
@@ -1273,11 +1331,11 @@ class MainWindow(QMainWindow):
                     dot_color=dot_c,
                     is_switch2=g.is_switch2(self.m.engine_path),
                     switch2_label=self.m.t('switch2.badge'),
-                    built=g.has_any_build,
+                    built=g.has_app,
                     building=self._queue_status_for_game(g) == 'building' or (bool(getattr(self.m, 'running', False)) and (self.m.build_key or '').upper() == g.title_id.upper()),
                     queued=self._queue_status_for_game(g) == 'queued',
-                    has_ios=g.has_ios_app,
-                    missing=not (g.inputs.get('base') or []),
+                    has_ios=g.is_ready_for_ios,
+                    missing=not g.has_any_build and (not (g.inputs.get('base') or []) or not os.path.exists((g.inputs.get('base') or [''])[0])),
                 )
                 if is_sel:
                     selected_card = card
@@ -1296,9 +1354,20 @@ class MainWindow(QMainWindow):
         self._sync_collection_scroll_arrows(self.coll_viewport.has_overflow())
         self._ensure_selected_card_visible = False
 
+    def _position_carousel_arrows(self) -> None:
+        vp = getattr(self, 'coll_viewport', None)
+        if vp is None:
+            return
+        y = max(0, (vp.height() - 36) // 2 - 14)
+        self.scroll_left_btn.move(-10, y)
+        self.scroll_right_btn.move(max(0, vp.width() - 26), y)
+        self.scroll_left_btn.raise_()
+        self.scroll_right_btn.raise_()
+
     def _sync_collection_scroll_arrows(self, has_overflow: bool) -> None:
         self.scroll_left_btn.setVisible(bool(has_overflow))
         self.scroll_right_btn.setVisible(bool(has_overflow))
+        self._position_carousel_arrows()
 
     def _on_card_keyboard_nav(self, from_title_id: str, direction: int) -> None:
         filtered = self._filtered_games()
@@ -1812,7 +1881,61 @@ class MainWindow(QMainWindow):
         self.m.library.save()
         self._refresh_library()
 
+    def _open_launch_options(self, g: lib.LibraryGame) -> None:
+        """Windows equivalent of Mac Launch options: the Builds setup for
+        this game (target, older devices, cheats, install kind)."""
+        self.m.library.select(g.title_id)
+        self.m.load_game_from_library(g)
+        self._switch_page('builds')
+        self._refresh_all()
+
+    def _open_saves(self, g: lib.LibraryGame) -> None:
+        """Saves sheet with only what is really on this PC: the save folder
+        the deletion plan already knows (build folder run/), its size, and
+        Show in Explorer. No invented device/cloud state."""
+        plan = lib.GameDeletionPlan.plan(g)
+        paths = list(plan.saves.paths) if plan.saves else []
+        dlg = QDialog(self)
+        dlg.setWindowTitle(self.m.t('saves.title'))
+        dlg.setMinimumWidth(440)
+        col = QVBoxLayout(dlg)
+        col.setContentsMargins(22, 18, 22, 18)
+        col.setSpacing(10)
+        title = QLabel(self.m.t('saves.title'))
+        title.setStyleSheet('font-size: 18px; font-weight: 800;')
+        col.addWidget(title)
+        name = QLabel(g.name)
+        name.setObjectName('muted')
+        col.addWidget(name)
+        if paths:
+            for path in paths:
+                row = QHBoxLayout()
+                info = QLabel(path + '\n' + lib.format_bytes(lib.BuildFolder.size(path)))
+                info.setObjectName('mono')
+                info.setWordWrap(True)
+                row.addWidget(info, 1)
+                show = QPushButton(self.m.t('shell.showInFinder'))
+                show.setObjectName('glassPill')
+                show.clicked.connect(lambda _=False, pp=path: pu.reveal(pp))
+                row.addWidget(show)
+                col.addLayout(row)
+        else:
+            empty = QLabel(self.m.t('saves.none'))
+            empty.setObjectName('muted')
+            empty.setWordWrap(True)
+            col.addWidget(empty)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        done = QPushButton(self.m.t('free.done'))
+        done.setObjectName('creamPill')
+        done.clicked.connect(dlg.accept)
+        row.addWidget(done)
+        col.addLayout(row)
+        dlg.exec()
+
     def _build_game_menu(self, g: lib.LibraryGame, *, card_context: bool = False) -> QMenu:
+        # Mac order: Build again, Launch options, Saves, Cheats, Change
+        # artwork, Rename, then the red Remove / Delete pair.
         menu = QMenu(self)
         add = self._add_menu_action
         if card_context:
@@ -1820,26 +1943,31 @@ class MainWindow(QMainWindow):
                 self._menu_icon(svg_gamepad, style.ACCENT),
                 lambda: self._run_primary_for_game(g))
         if not card_context or g.has_any_build:
-            add(menu, self.m.t('library.buildAgain') if g.has_any_build else self.m.t('build.startGame'),
-                self._menu_icon(svg_activity),
+            add(menu, self.m.t('library.buildAgain') if g.has_any_build else self.m.t('build.startGame') + '…',
+                self._menu_icon(svg_refresh),
                 lambda: (self.m.load_game_from_library(g), self._switch_page('builds')))
         if not card_context:
-            add(menu, self.m.t('cheats.menu'), self._menu_icon(svg_list),
+            add(menu, self.m.t('console.gamePage.options'), self._menu_icon(svg_sliders),
+                lambda: self._open_launch_options(g))
+            add(menu, self.m.t('saves.menu'), self._menu_icon(svg_save),
+                lambda: self._open_saves(g))
+            add(menu, self.m.t('cheats.menu'), self._menu_icon(svg_wand),
                 lambda: self._open_library_cheats(g))
             add(menu, self.m.t('amiibo.menuButton'), self._menu_icon(svg_gamepad),
                 lambda: self._open_library_amiibo(g))
-        add(menu, self.m.t('library.changeArtwork'), self._menu_icon(svg_search),
+        add(menu, self.m.t('library.changeArtwork'), self._menu_icon(svg_image),
             lambda: self._pick_custom_artwork(g))
         if self.m.artwork.has_custom(g.title_id):
-            add(menu, self.m.t('library.resetArtwork'), self._menu_icon(svg_search),
+            add(menu, self.m.t('library.resetArtwork'), self._menu_icon(svg_image),
                 lambda: (self.m.artwork.clear_custom(g.title_id), self._refresh_library()))
+        if not card_context:
+            add(menu, self.m.t('library.rename'), self._menu_icon(svg_pencil),
+                lambda: self._rename_game_dialog(g))
         target_reveal = g.primary_reveal_path or ((g.inputs.get('base') or [''])[0])
         if target_reveal and os.path.exists(target_reveal):
-            add(menu, self.m.t('install.reveal'), self._menu_icon(svg_list),
+            add(menu, self.m.t('install.reveal'), self._menu_icon(svg_folder),
                 lambda: pu.reveal(target_reveal))
         if not card_context:
-            add(menu, self.m.t('library.rename'), self._menu_icon(svg_settings),
-                lambda: self._rename_game_dialog(g))
             add(menu, self.m.t('free.menu'), self._menu_icon(svg_list),
                 lambda: FreeSpaceDialog(self.m, g, self).exec())
         add(menu, self.m.t('library.showLog'), self._menu_icon(svg_activity),
@@ -1847,10 +1975,10 @@ class MainWindow(QMainWindow):
         if not card_context:
             menu.addSeparator()
             add(menu, self.m.t('library.remove'),
-                self._menu_icon(svg_win_close, style.DANGER),
+                self._menu_icon(svg_eject, style.DANGER),
                 lambda: self._confirm_remove_from_library(g), destructive=True)
             add(menu, self.m.t('delete.menu'),
-                self._menu_icon(svg_win_close, style.DANGER),
+                self._menu_icon(svg_trash, style.DANGER),
                 lambda: self._delete_game_dialog(g), destructive=True)
         return menu
 
@@ -2003,11 +2131,26 @@ class MainWindow(QMainWindow):
         self.stages_card = self._build_stages_card()
         self.body_col.addWidget(self.stages_card)
 
+        # Mac collapsed Setup card while building: Setup > + game name.
+        self.setup_card = QFrame()
+        self.setup_card.setObjectName('card')
+        setup_lay = QVBoxLayout(self.setup_card)
+        setup_lay.setContentsMargins(18, 12, 18, 12)
+        setup_lay.setSpacing(2)
         self.running_setup = QToolButton()
         self.running_setup.setCheckable(True)
         self.running_setup.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.running_setup.setStyleSheet(
+            'QToolButton { background: transparent; border: none; color: #ffffff;'
+            'font-size: 13.5px; font-weight: 700; padding: 0px; text-align: left; }')
+        self.running_setup.setCursor(Qt.PointingHandCursor)
         self.running_setup.toggled.connect(self._refresh_build_inputs)
-        self.body_col.addWidget(self.running_setup, 0, Qt.AlignLeft)
+        setup_lay.addWidget(self.running_setup, 0, Qt.AlignLeft)
+        self.setup_game_lbl = QLabel('')
+        self.setup_game_lbl.setObjectName('muted')
+        setup_lay.addWidget(self.setup_game_lbl)
+        self.setup_card.hide()
+        self.body_col.addWidget(self.setup_card)
 
         # Engine Switcher Card at the top of Builds (nxnative built-in + downloadable upstreams)
         self.engine_group = self._build_engine_switcher_card()
@@ -2020,6 +2163,7 @@ class MainWindow(QMainWindow):
         # Card 1: Game Files (FilesCard)
         self.files_group = self._build_files_card()
         self.body_col.addWidget(self.files_group)
+        self.body_col.addWidget(self.destination_group)
 
         # Card 2: Play on / Target & BC texture option (TargetCard)
         self.target_group = self._build_target_card()
@@ -2045,6 +2189,31 @@ class MainWindow(QMainWindow):
         # Card 6: Build Log Card (at the bottom of `self.scroll` so `test_build_failure.py` geometry checks pass)
         self.log_group = self._build_log_card()
         self.body_col.addWidget(self.log_group)
+
+        # Mac finished line: green IPA ready path + cream Rebuild.
+        self.ready_row = QWidget()
+        ready_lay = QHBoxLayout(self.ready_row)
+        ready_lay.setContentsMargins(4, 2, 4, 2)
+        ready_lay.setSpacing(12)
+        self.ready_lbl = QLabel('')
+        self.ready_lbl.setStyleSheet(f'color: {style.GREEN}; font-size: 13px; font-weight: 600;')
+        self.ready_lbl.setWordWrap(True)
+        self.ready_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        ready_lay.addWidget(self.ready_lbl, 1)
+        self.ready_reveal_btn = QPushButton(self.m.t('shell.showInFinder'))
+        self.ready_reveal_btn.setObjectName('glassPill')
+        self.ready_reveal_btn.setCursor(Qt.PointingHandCursor)
+        self.ready_reveal_btn.clicked.connect(lambda: pu.reveal(self._effective_ipa_path()))
+        ready_lay.addWidget(self.ready_reveal_btn)
+        self.rebuild_btn = QPushButton(self.m.t('btn.rebuild'))
+        self.rebuild_btn.setObjectName('creamPill')
+        self.rebuild_btn.setIcon(render_svg_icon(svg_hammer(style.ACCENT_INK), 14))
+        self.rebuild_btn.setIconSize(QSize(14, 14))
+        self.rebuild_btn.setCursor(Qt.PointingHandCursor)
+        self.rebuild_btn.clicked.connect(lambda: self._build_clicked())
+        ready_lay.addWidget(self.rebuild_btn)
+        self.ready_row.hide()
+        self.body_col.addWidget(self.ready_row)
 
         self.body_col.addStretch(1)
         return body
@@ -2411,9 +2580,13 @@ class MainWindow(QMainWindow):
         tooltip = self.m.upstream_update_tooltip(active_kind)
         self.eng_active_title.setText(t('engine.switcherTitle'))
         self.eng_experimental_badge.setText(t('engine.experimental'))
+        # Mac shows no Experimental pill for the built-in nxnative engine.
+        self.eng_experimental_badge.setVisible(active_kind != 'nxnative')
+        # Version sits plain and muted next to the title, like Mac.
+        self.eng_active_badge.setStyleSheet(
+            f'color: {style.MUTED}; font-size: 11.5px; font-weight: 500; background: transparent;')
         self.eng_active_sub.setText(t('engine.switcherNote'))
         self.eng_active_badge.setText(badge)
-        self._style_version_badge(self.eng_active_badge, highlighted=has_upd)
         self.eng_active_badge.setToolTip(tooltip)
 
         status_line = ''
@@ -2473,91 +2646,86 @@ class MainWindow(QMainWindow):
         return grp
 
     def _build_files_card(self) -> CardGroup:
-        grp = CardGroup(title=self.m.t('section.files'), footer=self.m.t('msg.workdirHint'))
+        # Mac Game files order: Game folder, Base game, Update, DLC, Keys.
+        grp = CardGroup(title=self.m.t('section.files'))
 
-        # Row 1: Game folder CTA (cream outline pill so build_btn remains the sole solid primary CTA)
         r_folder = QWidget()
         rf_lay = QHBoxLayout(r_folder)
-        rf_lay.setContentsMargins(18, 14, 18, 14)
+        rf_lay.setContentsMargins(18, 12, 18, 12)
         rf_lay.setSpacing(12)
         self.folder_cta_dot = _dot(style.NEUTRAL_DOT)
         rf_lay.addWidget(self.folder_cta_dot)
         fcol = QVBoxLayout()
         fcol.setSpacing(2)
-        self.folder_cta_title = QLabel(self.m.t('build.folderCTA') + ' · ' + self.m.t('data.note'))
+        self.folder_cta_title = QLabel(self.m.t('files.folder'))
         self.folder_cta_title.setObjectName('rowTitle')
-        self.folder_cta_sub = QLabel(self.m.t('build.folderNote') + ' (' + self.m.t('data.folderHint') + ')')
+        self.folder_cta_sub = QLabel(self.m.t('build.folderNote'))
         self.folder_cta_sub.setObjectName('muted')
         self.folder_cta_sub.setWordWrap(True)
         fcol.addWidget(self.folder_cta_title)
         fcol.addWidget(self.folder_cta_sub)
         rf_lay.addLayout(fcol, 1)
-        self.pick_folder_btn = QPushButton(self.m.t('data.pickFolder'))
-        self.pick_folder_btn.setObjectName('creamOutlinePill')
+        self.pick_folder_btn = QPushButton(self.m.t('data.change'))
+        self.pick_folder_btn.setObjectName('glassPill')
         self.pick_folder_btn.setMinimumWidth(148)
+        self.pick_folder_btn.setCursor(Qt.PointingHandCursor)
         self.pick_folder_btn.clicked.connect(self._pick_game_dir)
         rf_lay.addWidget(self.pick_folder_btn)
         grp.add_row(r_folder)
-        grp.add_divider()
 
         self.input_rows: dict[str, dict] = {}
-
-        # Row 2 & 3: Required slots (base, keys)
-        for idx, (key, title_key, req, multi) in enumerate([
+        for key, title_key, req, multi in [
             ('base', 'data.base', True, False),
-            ('keys', 'data.keys', True, False),
-        ]):
-            if idx > 0:
-                grp.add_divider()
+            ('update', 'data.update', False, False),
+            ('dlc', 'data.dlc', False, True),
+            ('keys', 'files.keys', True, False),
+        ]:
+            grp.add_divider()
             grp.add_row(self._make_input_slot_row(key, title_key, req, multi))
+            if key == 'keys':
+                self.keycheck_row = QWidget()
+                kc_lay = QHBoxLayout(self.keycheck_row)
+                kc_lay.setContentsMargins(38, 0, 18, 10)
+                kc_lay.setSpacing(8)
+                self.keycheck_dot = _dot(style.GREEN)
+                self.keycheck_lbl = QLabel('')
+                self.keycheck_lbl.setStyleSheet(f'color: {style.GREEN}; font-size: 12px;')
+                self.keycheck_lbl.setWordWrap(True)
+                kc_lay.addWidget(self.keycheck_dot)
+                kc_lay.addWidget(self.keycheck_lbl, 1)
+                self.keycheck_row.hide()
+                grp.add_row(self.keycheck_row)
 
-        # KeyCheck live verification row (under prod.keys)
-        self.keycheck_row = QWidget()
-        kc_lay = QHBoxLayout(self.keycheck_row)
-        kc_lay.setContentsMargins(38, 4, 18, 10)
-        kc_lay.setSpacing(8)
-        self.keycheck_dot = _dot(style.GREEN)
-        self.keycheck_lbl = QLabel('')
-        self.keycheck_lbl.setObjectName('muted')
-        self.keycheck_lbl.setWordWrap(True)
-        kc_lay.addWidget(self.keycheck_dot)
-        kc_lay.addWidget(self.keycheck_lbl, 1)
-        self.keycheck_row.hide()
-        grp.add_row(self.keycheck_row)
-        grp.add_divider()
-
-        # Row 4: Disclosure for Updates & DLC (optional)
-        disc_head = QWidget()
-        dh_lay = QHBoxLayout(disc_head)
-        dh_lay.setContentsMargins(18, 10, 18, 10)
-        self.opt_toggle_btn = QPushButton('▾  ' + self.m.t('build.options'))
-        self.opt_toggle_btn.setObjectName('ghost')
-        self.opt_toggle_btn.clicked.connect(self._toggle_optional_inputs)
-        dh_lay.addWidget(self.opt_toggle_btn)
-        dh_lay.addStretch(1)
-        grp.add_row(disc_head)
-
+        # Kept for compatibility: optional inputs are always visible (Mac).
+        self._options_expanded = True
         self.opt_container = QWidget()
-        opt_col = QVBoxLayout(self.opt_container)
-        opt_col.setContentsMargins(0, 0, 0, 0)
-        opt_col.setSpacing(0)
-        opt_col.addWidget(self._make_input_slot_row('update', 'data.update', False, False))
-        opt_col.addWidget(self._make_input_slot_row('dlc', 'data.dlc', False, True))
-        grp.add_row(self.opt_container)
-        grp.add_divider()
+        self.opt_container.hide()
+        self.opt_toggle_btn = QPushButton(self.m.t('build.options'))
+        self.opt_toggle_btn.hide()
 
-        # Row 5: Output folder (build.saveTo)
+        # Destination is its own Mac section, right after Game files.
+        dest = CardGroup(title=self.m.t('build.destination'),
+                         footer=self.m.t('msg.workdirHint'))
         out_row = QWidget()
         or_lay = QHBoxLayout(out_row)
         or_lay.setContentsMargins(18, 12, 18, 12)
         or_lay.setSpacing(12)
         ocol = QVBoxLayout()
         ocol.setSpacing(2)
+        title_row = QHBoxLayout()
+        title_row.setSpacing(6)
         self.out_title_lbl = QLabel(self.m.t('build.saveTo'))
         self.out_title_lbl.setObjectName('rowTitle')
+        info = QLabel()
+        info.setPixmap(render_svg_pixmap(svg_info(style.MUTED), 13))
+        info.setToolTip(self.m.t('msg.workdirHint'))
+        title_row.addWidget(self.out_title_lbl)
+        title_row.addWidget(info)
+        title_row.addStretch(1)
+        ocol.addLayout(title_row)
         self.out_label = QLabel(self.m.t('build.saveDefault'))
         self.out_label.setObjectName('mono')
-        ocol.addWidget(self.out_title_lbl)
+        self.out_label.setWordWrap(True)
         ocol.addWidget(self.out_label)
         or_lay.addLayout(ocol, 1)
         self.out_clear_btn = QPushButton(self.m.t('data.clear'))
@@ -2565,12 +2733,24 @@ class MainWindow(QMainWindow):
         self.out_clear_btn.clicked.connect(self._clear_out_dir)
         self.out_clear_btn.hide()
         or_lay.addWidget(self.out_clear_btn)
-        self.out_btn = QPushButton(self.m.t('build.outDir'))
+        reveal = QPushButton('')
+        reveal.setObjectName('iconBtn')
+        reveal.setFixedSize(32, 32)
+        reveal.setIcon(render_svg_icon(svg_folder(style.MUTED), 16))
+        reveal.setIconSize(QSize(16, 16))
+        reveal.setToolTip(self.m.t('shell.showInFinder'))
+        reveal.setAccessibleName(self.m.t('shell.showInFinder'))
+        reveal.setCursor(Qt.PointingHandCursor)
+        reveal.clicked.connect(lambda: pu.reveal(self._effective_out_dir() or self.m.out_dir))
+        self.out_reveal_btn = reveal
+        or_lay.addWidget(reveal)
+        self.out_btn = QPushButton(self.m.t('data.change'))
         self.out_btn.setMinimumWidth(148)
+        self.out_btn.setCursor(Qt.PointingHandCursor)
         self.out_btn.clicked.connect(self._pick_out_dir)
         or_lay.addWidget(self.out_btn)
-        grp.add_row(out_row)
-
+        dest.add_row(out_row)
+        self.destination_group = dest
         return grp
 
     def _make_input_slot_row(self, key: str, title_key: str, req: bool, multi: bool) -> QWidget:
@@ -2579,6 +2759,16 @@ class MainWindow(QMainWindow):
         r.setContentsMargins(18, 11, 18, 11)
         r.setSpacing(12)
         dot = _dot(style.NEUTRAL_DOT)
+        if key == 'base':
+            icon = QLabel()
+            icon.setFixedSize(36, 36)
+            icon.setAlignment(Qt.AlignCenter)
+            icon.setStyleSheet('background: rgba(255,255,255,0.07); border-radius: 8px;')
+            icon.setPixmap(render_svg_pixmap(svg_gamepad(style.MUTED), 20))
+            self.base_game_icon = icon
+            r.addWidget(icon)
+        else:
+            r.addSpacing(36)
         r.addWidget(dot)
         col = QVBoxLayout()
         col.setSpacing(2)
@@ -2618,32 +2808,79 @@ class MainWindow(QMainWindow):
         arrow = '▾' if self._options_expanded else '▸'
         self.opt_toggle_btn.setText(f"{arrow}  {self.m.t('build.options')}")
 
+    def _choice_card(self, icon_svg, title: str, note: str, *, corner: str = '') -> tuple[QFrame, dict]:
+        """Mac Play on / Install kind card: icon, title, note, cream check
+        top-right when selected. Click handling is wired by the caller."""
+        card = QFrame()
+        card.setObjectName('choiceCard')
+        card.setCursor(Qt.PointingHandCursor)
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(18, 16, 18, 16)
+        lay.setSpacing(6)
+        top = QHBoxLayout()
+        icon = QLabel()
+        icon.setPixmap(render_svg_pixmap(icon_svg(style.MUTED), 24)) if icon_svg else None
+        top.addWidget(icon)
+        top.addStretch(1)
+        corner_lbl = QLabel(corner)
+        corner_lbl.setStyleSheet('font-size: 17px; font-weight: 800; color: rgba(255,255,255,0.75);')
+        top.addWidget(corner_lbl)
+        check = QLabel('✓')
+        check.setFixedSize(22, 22)
+        check.setAlignment(Qt.AlignCenter)
+        check.setStyleSheet(
+            f'background: {style.ACCENT}; color: {style.ACCENT_INK}; border-radius: 11px;'
+            'font-size: 13px; font-weight: 800;')
+        check.hide()
+        top.addWidget(check)
+        lay.addLayout(top)
+        lay.addSpacing(14)
+        title_lbl = QLabel(title)
+        title_lbl.setStyleSheet('font-size: 14.5px; font-weight: 700;')
+        lay.addWidget(title_lbl)
+        note_lbl = QLabel(note)
+        note_lbl.setObjectName('muted')
+        note_lbl.setWordWrap(True)
+        lay.addWidget(note_lbl)
+        return card, {'icon': icon, 'title': title_lbl, 'note': note_lbl,
+                      'check': check, 'corner': corner_lbl}
+
+    @staticmethod
+    def _style_choice_card(card: QFrame, parts: dict, selected: bool, enabled: bool = True) -> None:
+        border = style.ACCENT if selected else 'rgba(255,255,255,0.08)'
+        bg = 'rgba(255,240,214,0.05)' if selected else 'rgba(255,255,255,0.03)'
+        card.setStyleSheet(
+            f'QFrame#choiceCard {{ background: {bg}; border: 1px solid {border};'
+            ' border-radius: 12px; }')
+        parts['check'].setVisible(selected)
+        parts['corner'].setVisible(bool(parts['corner'].text()))
+        card.setEnabled(enabled)
+
     def _build_target_card(self) -> CardGroup:
         grp = CardGroup(title=self.m.t('section.target'))
 
-        # Platform row
+        # Mac Play on: This PC / iOS selectable cards with cream check.
         r_plat = QWidget()
         rp_lay = QHBoxLayout(r_plat)
-        rp_lay.setContentsMargins(18, 12, 18, 12)
-        rp_lay.setSpacing(12)
-        pcol = QVBoxLayout()
-        pcol.setSpacing(2)
-        self.target_title_lbl = QLabel(self.m.t('build.ios'))
-        self.target_title_lbl.setObjectName('rowTitle')
-        self.target_hint = QLabel(self.m.t('build.iosNote'))
-        self.target_hint.setObjectName('muted')
-        self.target_hint.setWordWrap(True)
-        pcol.addWidget(self.target_title_lbl)
-        pcol.addWidget(self.target_hint)
-        rp_lay.addLayout(pcol, 1)
-
-        self.target_btn = QPushButton()
-        self.target_btn.clicked.connect(self._toggle_target)
+        rp_lay.setContentsMargins(18, 14, 18, 14)
+        rp_lay.setSpacing(14)
+        self.target_pc_card, self._target_pc_parts = self._choice_card(
+            svg_monitor, self.m.t('build.mac'), self.m.t('build.macNote'))
+        self.target_ios_card, self._target_ios_parts = self._choice_card(
+            svg_phone, self.m.t('build.ios'), self.m.t('build.iosNote'))
+        for card, target in ((self.target_pc_card, 'mac-app'), (self.target_ios_card, 'ios')):
+            card.mousePressEvent = lambda _ev, tt=target: self._select_target(tt)  # type: ignore[method-assign]
+            rp_lay.addWidget(card, 1)
         if pu.IS_WIN:
-            self.target_btn.hide()
-        rp_lay.addWidget(self.target_btn)
+            self.target_pc_card.setToolTip(self.m.t('target.hint.mac'))
         grp.add_row(r_plat)
         grp.add_divider()
+        # Compatibility handles for refresh/tests
+        self.target_title_lbl = QLabel('')
+        self.target_hint = QLabel('')
+        self.target_btn = QPushButton()
+        self.target_btn.clicked.connect(self._toggle_target)
+        self.target_btn.hide()
 
         # Older devices BC texture CPU decode row (opt.bc)
         r_bc = QWidget()
@@ -2710,6 +2947,15 @@ class MainWindow(QMainWindow):
         AmiiboDialog(self.m, g, self).exec()
 
     def _resolve_current_build_game(self) -> lib.LibraryGame | None:
+        # The selected library game wins when its inputs are the ones loaded,
+        # so the Builds header shows its real name and artwork (Mac).
+        sel = self.m.library.selected
+        if sel is not None:
+            sel_base = (sel.inputs.get('base') or [''])[0]
+            if sel_base and self.m.base_path and os.path.normcase(sel_base) == os.path.normcase(self.m.base_path):
+                return sel
+            if not self.m.base_path and self.m.game_folder is None:
+                return sel
         return lib.resolve_build_target_game(
             game_folder=self.m.game_folder,
             base_path=self.m.base_path,
@@ -2733,34 +2979,55 @@ class MainWindow(QMainWindow):
 
     def _build_install_card(self) -> CardGroup:
         grp = CardGroup(title=self.m.t('dev.section'))
+        # Mac Install header: Install on device | Export as IPA segmented.
+        # Windows has no Xcode device install, so that side explains itself
+        # instead of pretending (Export stays the working path).
+        self.install_mode_seg = LauncherSegmented(
+            [('install', self.m.t('shell.modeInstall')),
+             ('export', self.m.t('shell.modeExport'))],
+            selected='export',
+        )
+        self.install_mode_seg.changed.connect(self._on_install_mode_changed)
+        grp.header_row.addWidget(self.install_mode_seg)
+        self.install_mode_note = QLabel('')
+        self.install_mode_note.setObjectName('muted')
+        self.install_mode_note.setWordWrap(True)
+        self.install_mode_note.setContentsMargins(18, 8, 18, 8)
+        self.install_mode_note.hide()
+        grp.add_row(self.install_mode_note)
 
-        # Row 1: What the IPA holds (Shared app vs One game, all inside)
+        # Mac kind cards: NX Launcher / Single App / Game framework.
         r_kind = QWidget()
-        rk_lay = QHBoxLayout(r_kind)
-        rk_lay.setContentsMargins(18, 12, 18, 12)
+        rk_lay = QVBoxLayout(r_kind)
+        rk_lay.setContentsMargins(18, 14, 18, 14)
         rk_lay.setSpacing(12)
-        kcol = QVBoxLayout()
-        kcol.setSpacing(2)
+        self.ipa_kind_cards: dict[str, tuple[QFrame, dict]] = {}
+        for kind, title_key, note_key, corner, icon in [
+            ('shared', 'shell.choiceLauncher', 'shell.choiceLauncherNote', 'nx', None),
+            ('oneGame', 'shell.choiceSingle', 'shell.choiceSingleNote', '', None),
+            ('framework', 'shell.ipaFramework', 'shell.ipaFrameworkNote', '', svg_cube),
+        ]:
+            card, parts = self._choice_card(icon, self.m.t(title_key), self.m.t(note_key),
+                                            corner=corner)
+            parts['title_key'] = title_key
+            parts['note_key'] = note_key
+            card.mousePressEvent = lambda _ev, kk=kind: self._on_ipa_kind_changed(kk)  # type: ignore[method-assign]
+            self.ipa_kind_cards[kind] = (card, parts)
+            rk_lay.addWidget(card)
+        grp.add_row(r_kind)
+        # Compatibility handles (segmented + labels refresh/tests already use)
         self.ipa_kind_title = QLabel(self.m.t('shell.ipaKind'))
-        self.ipa_kind_title.setObjectName('rowTitle')
-        self.ipa_kind_note = QLabel(self.m.t('shell.ipaSharedNote'))
-        self.ipa_kind_note.setObjectName('muted')
-        self.ipa_kind_note.setWordWrap(True)
-        kcol.addWidget(self.ipa_kind_title)
-        kcol.addWidget(self.ipa_kind_note)
-        rk_lay.addLayout(kcol, 1)
-
+        self.ipa_kind_title.hide()
+        self.ipa_kind_note = QLabel('')
+        self.ipa_kind_note.hide()
         self.ipa_kind_seg = LauncherSegmented(
-            [
-                ('shared', self.m.t('shell.ipaShared')),
-                ('oneGame', self.m.t('shell.ipaOneGame')),
-                ('framework', self.m.t('shell.ipaFramework')),
-            ],
+            [('shared', self.m.t('shell.ipaShared')),
+             ('oneGame', self.m.t('shell.ipaOneGame')),
+             ('framework', self.m.t('shell.ipaFramework'))],
             selected=self.m.ipa_kind,
         )
         self.ipa_kind_seg.changed.connect(self._on_ipa_kind_changed)
-        rk_lay.addWidget(self.ipa_kind_seg)
-        grp.add_row(r_kind)
+        self.ipa_kind_seg.hide()
 
         # Row 1b: Separate romfs.img option for standalone one-game IPA
         self.separate_romfs_container = QWidget()
@@ -2795,14 +3062,26 @@ class MainWindow(QMainWindow):
         rs1_lay.setContentsMargins(18, 11, 18, 11)
         rs1_lay.setSpacing(10)
         s1_col = QVBoxLayout()
-        self.step1_title = QLabel('①  ' + self.m.t('shell.step1Title'))
+        self.step1_title = QLabel(self.m.t('shell.step1Title'))
         self.step1_title.setObjectName('rowTitle')
         self.step1_sub = QLabel(self.m.t('shell.step1Sub'))
         self.step1_sub.setObjectName('muted')
         self.step1_sub.setWordWrap(True)
         s1_col.addWidget(self.step1_title)
         s1_col.addWidget(self.step1_sub)
+        badge1 = QLabel('1')
+        badge1.setFixedSize(22, 22)
+        badge1.setAlignment(Qt.AlignCenter)
+        badge1.setStyleSheet('background: rgba(255,255,255,0.12); color: #ffffff;'
+                                 'border-radius: 11px; font-size: 12px; font-weight: 700;')
+        self.step1_badge = badge1
+        rs1_lay.addWidget(badge1, 0, Qt.AlignTop)
         rs1_lay.addLayout(s1_col, 1)
+
+        self.step1_build_btn = QPushButton(self.m.t('shell.step1Button'))
+        self.step1_build_btn.setCursor(Qt.PointingHandCursor)
+        self.step1_build_btn.clicked.connect(lambda: self._build_clicked())
+        rs1_lay.addWidget(self.step1_build_btn)
 
         self.step1_repack_btn = QPushButton(
             self.m.export_built_label(0) if hasattr(self.m, 'export_built_label') else self.m.t('shell.exportBuilt', 0)
@@ -2849,13 +3128,20 @@ class MainWindow(QMainWindow):
         rs2_lay = QHBoxLayout(r_s2)
         rs2_lay.setContentsMargins(18, 11, 18, 11)
         s2_col = QVBoxLayout()
-        self.step2_title = QLabel('②  ' + self.m.t('shell.step2Title'))
+        self.step2_title = QLabel(self.m.t('shell.step2Title'))
         self.step2_title.setObjectName('rowTitle')
         self.step2_sub = QLabel(self.m.t('shell.step2Sub'))
         self.step2_sub.setObjectName('muted')
         self.step2_sub.setWordWrap(True)
         s2_col.addWidget(self.step2_title)
         s2_col.addWidget(self.step2_sub)
+        badge2 = QLabel('2')
+        badge2.setFixedSize(22, 22)
+        badge2.setAlignment(Qt.AlignCenter)
+        badge2.setStyleSheet('background: rgba(255,255,255,0.12); color: #ffffff;'
+                                 'border-radius: 11px; font-size: 12px; font-weight: 700;')
+        self.step2_badge = badge2
+        rs2_lay.addWidget(badge2, 0, Qt.AlignTop)
         rs2_lay.addLayout(s2_col, 1)
         grp.add_row(r_s2)
 
@@ -2872,7 +3158,7 @@ class MainWindow(QMainWindow):
         rs3_lay.setSpacing(10)
         s3_col = QVBoxLayout()
         s3_col.setSpacing(3)
-        self.step3_title = QLabel('③  ' + self.m.t('shell.step3Title') + ' · ' + self.m.t('shell.whereDrive'))
+        self.step3_title = QLabel(self.m.t('shell.step3Title') + ' · ' + self.m.t('shell.whereDrive'))
         self.step3_title.setObjectName('rowTitle')
         self.drive_path_lbl = QLabel(self.m.t('shell.driveNone'))
         self.drive_path_lbl.setObjectName('mono')
@@ -2889,6 +3175,13 @@ class MainWindow(QMainWindow):
         s3_col.addWidget(self.drive_path_lbl)
         s3_col.addWidget(self.step3_sub)
         s3_col.addWidget(self.drive_progress_bar)
+        badge3 = QLabel('3')
+        badge3.setFixedSize(22, 22)
+        badge3.setAlignment(Qt.AlignCenter)
+        badge3.setStyleSheet('background: rgba(255,255,255,0.12); color: #ffffff;'
+                                 'border-radius: 11px; font-size: 12px; font-weight: 700;')
+        self.step3_badge = badge3
+        rs3_lay.addWidget(badge3, 0, Qt.AlignTop)
         rs3_lay.addLayout(s3_col, 1)
 
         self.step3_open_romfs_btn = QPushButton(self.m.t('shell.showInFinder'))
@@ -2951,6 +3244,18 @@ class MainWindow(QMainWindow):
             return sel.archive_path
         return self.m.archive_path
 
+    def _on_install_mode_changed(self, mode: str) -> None:
+        if mode == 'install' and pu.IS_WIN:
+            self.install_mode_note.setText(self.m.t('dev.noDevices'))
+            self.install_mode_note.show()
+            self.install_mode_seg.set_items(
+                [('install', self.m.t('shell.modeInstall')),
+                 ('export', self.m.t('shell.modeExport'))],
+                selected='export',
+            )
+        else:
+            self.install_mode_note.hide()
+
     def _on_ipa_kind_changed(self, kind: str) -> None:
         self.m.ipa_kind = kind
         self._refresh_install_card()
@@ -2980,6 +3285,18 @@ class MainWindow(QMainWindow):
             ],
             selected=self.m.ipa_kind,
         )
+        if hasattr(self, 'ipa_kind_cards'):
+            for kind, (card, parts) in self.ipa_kind_cards.items():
+                parts['title'].setText(self.m.t(parts['title_key']))
+                parts['note'].setText(self.m.t(parts['note_key']))
+                self._style_choice_card(card, parts, self.m.ipa_kind == kind,
+                                        enabled=not self.m.running)
+        if hasattr(self, 'install_mode_seg'):
+            self.install_mode_seg.set_items(
+                [('install', self.m.t('shell.modeInstall')),
+                 ('export', self.m.t('shell.modeExport'))],
+                selected='export',
+            )
         one = self.m.ipa_kind == 'oneGame'
         fw = self.m.ipa_kind == 'framework'
         show_sep = one and bool(getattr(self.m, 'supports_romfs_mode', lambda: False)())
@@ -2993,7 +3310,7 @@ class MainWindow(QMainWindow):
         self.separate_romfs_container.setVisible(show_sep)
         note_key = 'shell.ipaOneGameNote' if one else ('shell.ipaFrameworkNote' if fw else 'shell.ipaSharedNote')
         self.ipa_kind_note.setText(self.m.t(note_key))
-        self.step1_title.setText('①  ' + self.m.t('shell.frameworkStep1Title' if fw else 'shell.step1Title'))
+        self.step1_title.setText(self.m.t('shell.frameworkStep1Title' if fw else 'shell.step1Title'))
         s1_sub_key = (
             ('shell.oneGameSeparateSub' if sep_on else 'shell.oneGameSub')
             if one
@@ -3026,6 +3343,21 @@ class MainWindow(QMainWindow):
         self.step1_reveal_btn.setText(self.m.t('shell.showInFinder'))
         self.step1_reveal_btn.setToolTip(self.m.t('msg.ipaAt', ipa_p) if has_ipa else '')
         self.step1_reveal_btn.setVisible(has_ipa)
+        if hasattr(self, 'step1_build_btn'):
+            self.step1_build_btn.setText(self.m.t('shell.step1Button'))
+            self.step1_build_btn.setVisible(not has_ipa and not self.m.running)
+            self.step1_build_btn.setEnabled(bool(self.m.can_build))
+        if hasattr(self, 'step1_badge'):
+            if has_ipa:
+                self.step1_badge.setText('✓')
+                self.step1_badge.setStyleSheet(
+                    f'background: {style.GREEN}; color: #0a1a10; border-radius: 11px;'
+                    'font-size: 12px; font-weight: 800;')
+            else:
+                self.step1_badge.setText('1')
+                self.step1_badge.setStyleSheet(
+                    'background: rgba(255,255,255,0.12); color: #ffffff;'
+                    'border-radius: 11px; font-size: 12px; font-weight: 700;')
         show_bid = not one and not fw
         self.bundle_id_container.setVisible(show_bid)
         self.bundle_id_lbl.setText(self.m.t('shell.bundleIDLabel'))
@@ -3046,14 +3378,14 @@ class MainWindow(QMainWindow):
         else:
             self.bundle_id_note.setText(self.m.t('shell.bundleIDNote'))
             self.bundle_id_note.setStyleSheet('')
-        self.step2_title.setText('②  ' + self.m.t('shell.frameworkStep2Title' if fw else 'shell.step2Title'))
+        self.step2_title.setText(self.m.t('shell.frameworkStep2Title' if fw else 'shell.step2Title'))
         s2_sub_key = (
             ('shell.oneGameSeparateStep2Sub' if sep_on else 'shell.oneGameStep2Sub')
             if one
             else ('shell.frameworkStep2Sub' if fw else 'shell.step2Sub')
         )
         self.step2_sub.setText(self.m.t(s2_sub_key))
-        self.step3_title.setText('③  ' + self.m.t('shell.step3Title') + ' · ' + self.m.t('shell.whereDrive'))
+        self.step3_title.setText(self.m.t('shell.step3Title') + ' · ' + self.m.t('shell.whereDrive'))
         self.drive_path_lbl.setText(self._drive_folder or self.m.t('shell.driveNone'))
         self.step3_open_romfs_btn.setText(self.m.t('shell.showInFinder'))
         self.drive_choose_btn.setText(self.m.t('shell.driveChoose'))
@@ -3321,7 +3653,7 @@ class MainWindow(QMainWindow):
         col.addWidget(self.build_status_line)
         row.addLayout(col, 1)
         self.build_stop_btn = QPushButton(self.m.t('build.stop'))
-        self.build_stop_btn.setObjectName('danger')
+        self.build_stop_btn.setObjectName('dangerOutline')
         self.build_stop_btn.setCursor(Qt.PointingHandCursor)
         self.build_stop_btn.clicked.connect(self._stop_current_build)
         row.addWidget(self.build_stop_btn, 0, Qt.AlignVCenter)
@@ -3411,8 +3743,9 @@ class MainWindow(QMainWindow):
         if total_w <= 0:
             return None, segments
         all_done = stages and all(st.state == 'done' for st in stages)
-        cap = 1.0 if (all_done and not self.m.running) else 0.995
-        value = min(done_w / total_w, cap)
+        if all_done and not self.m.running:
+            return 1.0, segments
+        value = min(done_w / total_w, 0.995)
         if self.m.running and active is not None and active.percent <= 0 and done_w <= 0:
             return None, segments
         return value, segments
@@ -3443,6 +3776,8 @@ class MainWindow(QMainWindow):
         name = (game.name if game is not None else '') or lib.clean_game_name(self.m.base_path) \
             or t('build.heading')
         self.build_title.setText(name)
+        if hasattr(self, 'setup_game_lbl'):
+            self.setup_game_lbl.setText(name)
         target = t('build.ios') if self.m.target == 'ios' else t('library.section.mac')
         active = next((st for st in reversed(self.m.stages) if st.state == 'running'), None)
         failed = next((st for st in reversed(self.m.stages) if st.state == 'failed'), None)
@@ -3494,6 +3829,13 @@ class MainWindow(QMainWindow):
         col.setSpacing(12)
         head = QHBoxLayout()
         head.setSpacing(8)
+        self.stage_badge = QLabel('')
+        self.stage_badge.setStyleSheet(
+            f'background: rgba(64,214,120,0.16); color: {style.GREEN};'
+            'border: 1px solid rgba(64,214,120,0.45); border-radius: 10px;'
+            'padding: 2px 10px; font-size: 11.5px; font-weight: 700;')
+        self.stage_badge.hide()
+        head.addWidget(self.stage_badge)
         self.overall_title = QLabel(self.m.t('prog.overallTitle'))
         self.overall_title.setStyleSheet('font-size: 13px; font-weight: 600;')
         head.addWidget(self.overall_title)
@@ -3512,6 +3854,17 @@ class MainWindow(QMainWindow):
         self.stages_col.setContentsMargins(0, 0, 0, 0)
         self.stages_col.setSpacing(0)
         col.addLayout(self.stages_col)
+        self._show_all_steps = False
+        self._stage_rows_sig: tuple | None = None
+        self.show_all_steps_btn = QPushButton(self.m.t('prog.showAllSteps'))
+        self.show_all_steps_btn.setObjectName('ghost')
+        self.show_all_steps_btn.setCursor(Qt.PointingHandCursor)
+        self.show_all_steps_btn.clicked.connect(self._toggle_show_all_steps)
+        self.show_all_steps_btn.hide()
+        show_row = QHBoxLayout()
+        show_row.addWidget(self.show_all_steps_btn)
+        show_row.addStretch(1)
+        col.addLayout(show_row)
         grp.add_row(wrap)
         grp.hide()
         # 1s clock tick while a stage runs (Mac TimelineView periodic 1s)
@@ -3529,30 +3882,36 @@ class MainWindow(QMainWindow):
 
 
     def _build_log_card(self) -> CardGroup:
-        grp = CardGroup(title=self.m.t('build.log'))
+        # Mac Log section: card row "Build log >" expanding to the log.
+        grp = CardGroup(title=self.m.t('section.log'))
         self.log_label = grp.title_label
-
+        head = QWidget()
+        hl = QHBoxLayout(head)
+        hl.setContentsMargins(18, 12, 18, 12)
+        hl.setSpacing(10)
+        self.log_toggle_btn = QPushButton(self.m.t('build.log') + '  ›')
+        self.log_toggle_btn.setObjectName('ghost')
+        self.log_toggle_btn.setStyleSheet(
+            'QPushButton { color: #ffffff; font-size: 13.5px; font-weight: 600;'
+            'text-align: left; padding: 0px; }')
+        self.log_toggle_btn.setCursor(Qt.PointingHandCursor)
+        self.log_toggle_btn.clicked.connect(lambda: self._set_log_expanded(not self._log_expanded))
+        hl.addWidget(self.log_toggle_btn)
+        hl.addStretch(1)
         self.copy_log_btn = QPushButton(self.m.t('diag.copy'))
         self.copy_log_btn.setObjectName('ghost')
         self.copy_log_btn.setCursor(Qt.PointingHandCursor)
         self.copy_log_btn.clicked.connect(self._copy_log)
-        grp.header_row.addWidget(self.copy_log_btn)
-
+        hl.addWidget(self.copy_log_btn)
         self.export_log_btn = QPushButton(self.m.t('log.export'))
         self.export_log_btn.setObjectName('ghost')
         self.export_log_btn.setCursor(Qt.PointingHandCursor)
         self.export_log_btn.clicked.connect(self._export_log)
-        grp.header_row.addWidget(self.export_log_btn)
-
-        self.log_toggle_btn = QPushButton('')
-        self.log_toggle_btn.setObjectName('ghost')
-        self.log_toggle_btn.setCursor(Qt.PointingHandCursor)
-        self.log_toggle_btn.clicked.connect(lambda: self._set_log_expanded(not self._log_expanded))
-        grp.header_row.addWidget(self.log_toggle_btn)
-
+        hl.addWidget(self.export_log_btn)
+        grp.add_row(head)
         self.log_wrap = QWidget()
         lw = QVBoxLayout(self.log_wrap)
-        lw.setContentsMargins(14, 12, 14, 14)
+        lw.setContentsMargins(14, 4, 14, 14)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(10000)
@@ -3561,21 +3920,16 @@ class MainWindow(QMainWindow):
         self._log_highlighter = BuildLogHighlighter(self.log.document())
         lw.addWidget(self.log)
         grp.add_row(self.log_wrap)
-
         self._set_log_expanded(False, grp=grp)
         return grp
 
     def _set_log_expanded(self, expanded: bool, *, grp: CardGroup | None = None) -> None:
         self._log_expanded = bool(expanded)
-        target_grp = grp if grp is not None else getattr(self, 'log_group', None)
         if hasattr(self, 'log_wrap'):
             self.log_wrap.setVisible(self._log_expanded)
-        if target_grp is not None:
-            target_grp.card.setVisible(self._log_expanded)
         if hasattr(self, 'log_toggle_btn'):
-            arrow = '▾' if self._log_expanded else '▸'
-            key = 'dep.hide' if self._log_expanded else 'dep.show'
-            self.log_toggle_btn.setText(f'{arrow}  {self.m.t(key)}')
+            arrow = '⌄' if self._log_expanded else '›'
+            self.log_toggle_btn.setText(f"{self.m.t('build.log')}  {arrow}")
 
     def _restore_copy_log_label(self) -> None:
         if getattr(self, '_window_closed', False):
@@ -3586,6 +3940,7 @@ class MainWindow(QMainWindow):
             pass
 
     def _copy_log(self) -> None:
+        self._flush_log_pending()
         cb = QApplication.clipboard()
         if cb is not None:
             cb.setText(self.log.toPlainText())
@@ -3593,6 +3948,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(2000, self, self._restore_copy_log_label)
 
     def _export_log(self) -> None:
+        self._flush_log_pending()
         f, _ = QFileDialog.getSaveFileName(self, self.m.t('log.export'), 'nx2apple-build.log', 'Log files (*.log *.txt)')
         if f:
             try:
@@ -3605,42 +3961,124 @@ class MainWindow(QMainWindow):
 
 
     def _open_supported_games(self) -> None:
-        """Mac SupportedGamesSheet: every engine profile, searchable, owned marked."""
+        """Mac SupportedGamesSheet: searchable rows with cover, profile
+        version, chevron and expandable notes, count + cream Done."""
         games = sg.list_supported(self.m.engine_path)
         owned = {g.title_id.upper(): g for g in self.m.library.games}
         dlg = QDialog(self)
         dlg.setWindowTitle(self.m.t('supported.title'))
-        dlg.resize(720, 620)
+        dlg.resize(680, 640)
         col = QVBoxLayout(dlg)
         col.setContentsMargins(22, 18, 22, 18)
         col.setSpacing(12)
         head = QLabel(self.m.t('supported.title'))
         head.setStyleSheet('font-size: 20pt; font-weight: 800;')
         col.addWidget(head)
-        count = QLabel(self.m.t('supported.count', len(games)))
-        count.setObjectName('muted')
-        col.addWidget(count)
         search = QLineEdit()
+        search.setObjectName('searchField')
         search.setPlaceholderText(self.m.t('supported.search'))
         search.setClearButtonEnabled(True)
         col.addWidget(search)
         lst = QListWidget()
         lst.setObjectName('supportedList')
+        lst.setStyleSheet(
+            'QListWidget#supportedList { background: transparent; border: none; }'
+            'QListWidget#supportedList::item { border-bottom: 1px solid rgba(255,255,255,0.07); padding: 0px; }'
+            'QListWidget#supportedList::item:selected { background: rgba(255,255,255,0.05); }'
+        )
         col.addWidget(lst, 1)
-        notes = QLabel('')
-        notes.setObjectName('muted')
-        notes.setWordWrap(True)
-        notes.setMinimumHeight(54)
-        col.addWidget(notes)
         row = QHBoxLayout()
-        show_btn = QPushButton(self.m.t('supported.show'))
-        show_btn.setEnabled(False)
-        close_btn = QPushButton(self.m.t('queue.close'))
-        close_btn.clicked.connect(dlg.accept)
-        row.addWidget(show_btn)
+        count = QLabel(self.m.t('supported.count', len(games)))
+        count.setObjectName('muted')
+        row.addWidget(count)
         row.addStretch(1)
-        row.addWidget(close_btn)
+        done_btn = QPushButton(self.m.t('free.done'))
+        done_btn.setObjectName('creamPill')
+        done_btn.setCursor(Qt.PointingHandCursor)
+        done_btn.clicked.connect(dlg.accept)
+        row.addWidget(done_btn)
         col.addLayout(row)
+
+        expanded: dict[str, bool] = {}
+
+        def detail_text(g) -> str:
+            parts = [self.m.t('supported.version', g.version) if g.version
+                     else self.m.t('supported.noVersion')]
+            updated = rf.GAME_UPDATED_VERSIONS.get(g.title_id.upper())
+            if updated:
+                parts.append(self.m.t('supported.lastUpdated', updated))
+            return ' · '.join(parts)
+
+        def make_row(g) -> QWidget:
+            wrap = QWidget()
+            wcol = QVBoxLayout(wrap)
+            wcol.setContentsMargins(6, 9, 6, 9)
+            wcol.setSpacing(8)
+            r = QHBoxLayout()
+            r.setSpacing(12)
+            icon = QLabel()
+            icon.setFixedSize(40, 40)
+            icon.setStyleSheet('background: rgba(255,255,255,0.07); border-radius: 8px;')
+            icon.setAlignment(Qt.AlignCenter)
+            art = ''
+            try:
+                art = self.m.artwork.image_path(g.title_id, self.m.engine_path) or ''
+            except Exception:
+                art = ''
+            if art:
+                pm = QPixmap(art)
+                if not pm.isNull():
+                    icon.setPixmap(pm.scaled(40, 40, Qt.KeepAspectRatioByExpanding,
+                                             Qt.SmoothTransformation))
+            else:
+                icon.setPixmap(render_svg_pixmap(svg_gamepad(style.MUTED), 20))
+            r.addWidget(icon)
+            tcol = QVBoxLayout()
+            tcol.setSpacing(2)
+            name_row = QHBoxLayout()
+            name_row.setSpacing(8)
+            name = QLabel(g.name)
+            name.setStyleSheet('font-size: 13.5px; font-weight: 700;')
+            name_row.addWidget(name)
+            if g.edition == 'switch2':
+                badge = QLabel(self.m.t('switch2.badge'))
+                badge.setStyleSheet(
+                    'background: rgba(255,255,255,0.10); border-radius: 8px;'
+                    'padding: 1px 8px; font-size: 10.5px; font-weight: 600;')
+                name_row.addWidget(badge)
+            name_row.addStretch(1)
+            tcol.addLayout(name_row)
+            detail = QLabel(detail_text(g))
+            detail.setObjectName('muted')
+            detail.setStyleSheet('font-size: 12px;')
+            tcol.addWidget(detail)
+            r.addLayout(tcol, 1)
+            if g.title_id.upper() in owned:
+                own = QLabel('●  ' + self.m.t('supported.owned'))
+                own.setStyleSheet(f'color: {style.GREEN}; font-size: 12px;')
+                r.addWidget(own)
+            chev = QLabel()
+            chev.setPixmap(render_svg_pixmap(
+                svg_chevron_down(style.MUTED) if expanded.get(g.title_id)
+                else svg_chevron_right(style.MUTED), 13))
+            r.addWidget(chev)
+            wcol.addLayout(r)
+            if expanded.get(g.title_id):
+                notes = QLabel(g.notes or self.m.t('supported.noNotes'))
+                notes.setObjectName('muted')
+                notes.setWordWrap(True)
+                notes.setContentsMargins(52, 0, 8, 2)
+                wcol.addWidget(notes)
+                if g.title_id.upper() in owned:
+                    show_btn = QPushButton(self.m.t('supported.show'))
+                    show_btn.setObjectName('glassPill')
+                    show_btn.clicked.connect(lambda _=False, tid=g.title_id: show_owned(tid))
+                    brow = QHBoxLayout()
+                    brow.setContentsMargins(52, 0, 0, 2)
+                    brow.addWidget(show_btn)
+                    brow.addStretch(1)
+                    wcol.addLayout(brow)
+            return wrap
 
         def fill(text: str = '') -> None:
             q = text.strip().casefold()
@@ -3650,36 +4088,18 @@ class MainWindow(QMainWindow):
                 if q and q not in g.name.casefold() and q not in g.title_id.casefold():
                     continue
                 shown += 1
-                tags = []
-                if g.edition == 'switch2':
-                    tags.append(self.m.t('switch2.badge'))
-                if g.title_id.upper() in owned:
-                    tags.append('✓ ' + self.m.t('supported.owned'))
-                label = g.name + ('  ·  ' + ' · '.join(tags) if tags else '')
-                item = QListWidgetItem(label)
+                item = QListWidgetItem()
                 item.setData(Qt.UserRole, g.title_id)
                 lst.addItem(item)
+                widget = make_row(g)
+                item.setSizeHint(widget.sizeHint())
+                lst.setItemWidget(item, widget)
             if not shown:
                 lst.addItem(QListWidgetItem(self.m.t('supported.none')))
             count.setText(self.m.t('supported.count', shown))
 
-        def on_select() -> None:
-            item = lst.currentItem()
-            tid = item.data(Qt.UserRole) if item else None
-            game = next((g for g in games if g.title_id == tid), None)
-            if game is None:
-                notes.setText('')
-                show_btn.setEnabled(False)
-                return
-            version = (self.m.t('supported.version', game.version)
-                       if game.version else self.m.t('supported.noVersion'))
-            notes.setText(version + '\n' + (game.notes or self.m.t('supported.noNotes')))
-            show_btn.setEnabled(game.title_id.upper() in owned)
-
-        def show_owned() -> None:
-            item = lst.currentItem()
-            tid = item.data(Qt.UserRole) if item else None
-            if tid and tid.upper() in owned:
+        def show_owned(tid: str) -> None:
+            if tid.upper() in owned:
                 self._library_filter = 'owned'
                 self._search_query = ''
                 self.search_input.clear()
@@ -3687,13 +4107,22 @@ class MainWindow(QMainWindow):
                 dlg.accept()
                 self._switch_page('library')
 
+        def on_click(item) -> None:
+            tid = item.data(Qt.UserRole) if item else None
+            if not tid:
+                return
+            expanded[tid] = not expanded.get(tid)
+            fill(search.text())
+            for i in range(lst.count()):
+                if lst.item(i).data(Qt.UserRole) == tid:
+                    lst.setCurrentRow(i)
+                    break
+
         search.textChanged.connect(fill)
-        lst.currentItemChanged.connect(lambda *_: on_select())
-        lst.itemDoubleClicked.connect(lambda *_: show_owned())
-        show_btn.clicked.connect(show_owned)
+        lst.itemClicked.connect(on_click)
+        lst.itemDoubleClicked.connect(
+            lambda item: show_owned(item.data(Qt.UserRole)) if item and item.data(Qt.UserRole) else None)
         fill()
-        if lst.count():
-            lst.setCurrentRow(0)
         search.setFocus()
         dlg.exec()
 
@@ -4691,11 +5120,14 @@ class MainWindow(QMainWindow):
     def _build_activity_bar(self) -> QFrame:
         bar = QFrame()
         bar.setObjectName('activityBar')
-        bar.setFixedHeight(80)
+        bar.setFixedHeight(48)
         row = QHBoxLayout(bar)
         row.setContentsMargins(28, 0, 28, 0)
         row.setSpacing(14)
 
+        self.act_icon = QLabel()
+        self.act_icon.setPixmap(render_svg_pixmap(svg_monitor(style.MUTED), 16))
+        row.addWidget(self.act_icon, 0, Qt.AlignVCenter)
         self.act_dot = StatusDot(style.NEUTRAL_DOT, size=9)
         row.addWidget(self.act_dot, 0, Qt.AlignVCenter)
 
@@ -4798,6 +5230,10 @@ class MainWindow(QMainWindow):
             bool(done_text) or not self.m.running or self._current_page != 'builds'
         )
         if self.m.running:
+            self.activity_bar.setFixedHeight(72)
+            self.act_icon.hide()
+            self.act_dot.show()
+            self.act_title.setStyleSheet('font-size: 14px; font-weight: 700;')
             self.act_dot.set_color(style.AMBER)
             act_lbl = self.m.t('activity.ios' if self.m.target == 'ios' else 'activity.mac')
             bq_store = getattr(self.m, 'build_queue', None)
@@ -4809,6 +5245,7 @@ class MainWindow(QMainWindow):
                 act_lbl = self.m.t('library.stopping')
             self.act_title.setText(act_lbl)
             curr_stage = next((st for st in reversed(self.m.stages) if st.state == 'running'), None)
+            self.act_detail.show()
             self.act_detail.setText(
                 f"{curr_stage.name}: {curr_stage.detail}" if curr_stage and curr_stage.detail
                 else (curr_stage.name if curr_stage else '')
@@ -4833,9 +5270,14 @@ class MainWindow(QMainWindow):
             self.act_stop_btn.show()
             self.act_dismiss_btn.hide()
         elif done_text:
+            self.activity_bar.setFixedHeight(72)
+            self.act_icon.hide()
+            self.act_dot.show()
+            self.act_title.setStyleSheet('font-size: 14px; font-weight: 700;')
             ok = bool(getattr(self, '_activity_done_ok', True))
             self.act_dot.set_color(style.GREEN if ok else style.DANGER)
             self.act_title.setText(self.m.t('msg.done') if ok else self.m.t('build.header.failed'))
+            self.act_detail.show()
             self.act_detail.setText(done_text)
             self.act_progress.setRange(0, 100)
             self.act_progress.setValue(100 if ok else 0)
@@ -4855,8 +5297,13 @@ class MainWindow(QMainWindow):
             self.act_dot.set_color(
                 style.GREEN if self.m.can_build else (style.AMBER if has_block else style.NEUTRAL_DOT)
             )
+            self.activity_bar.setFixedHeight(48)
+            self.act_icon.show()
+            self.act_dot.hide()
+            self.act_title.setStyleSheet(f'font-size: 12.5px; font-weight: 500; color: {style.MUTED};')
             self.act_title.setText(self.m.t('library.localNote'))
-            self.act_detail.setText(self.footer.text())
+            self.act_detail.setText('')
+            self.act_detail.hide()
             self.act_progress.hide()
             self.act_pct.hide()
             self.act_view_btn.hide()
@@ -4952,14 +5399,12 @@ class MainWindow(QMainWindow):
         self.preparing.setText(t('library.preparing'))
         self._refresh_engine_switcher()
         self.files_group.set_title(t('section.files'))
-        self.files_group.set_footer(t('msg.workdirHint'))
-        self.folder_cta_title.setText(t('build.folderCTA') + ' · ' + t('data.note'))
-        self.folder_cta_sub.setText(t('build.folderNote') + ' (' + t('data.folderHint') + ')')
-        self.pick_folder_btn.setText(t('data.pickFolder'))
+        self.destination_group.set_title(t('build.destination'))
+        self.destination_group.set_footer(t('msg.workdirHint'))
         arrow = '▾' if self._options_expanded else '▸'
         self.opt_toggle_btn.setText(f"{arrow}  {t('build.options').replace('&', '&&')}")
         self.out_title_lbl.setText(t('build.saveTo'))
-        self.out_btn.setText(t('build.outDir'))
+        self.out_btn.setText(t('data.change'))
         self.out_clear_btn.setText(t('data.clear'))
 
         self.target_group.set_title(t('section.target'))
@@ -4971,7 +5416,7 @@ class MainWindow(QMainWindow):
         self.build_amiibo_btn.setText(t('amiibo.menuButton'))
 
         self.stages_card.set_title(t('section.progress'))
-        self.log_group.set_title(t('build.log'))
+        self.log_group.set_title(t('section.log'))
         self.copy_log_btn.setText(t('diag.copy'))
         self.export_log_btn.setText(t('log.export'))
         self._set_log_expanded(self._log_expanded)
@@ -5330,12 +5775,32 @@ class MainWindow(QMainWindow):
         }
         empty_label = {
             'base': t('data.notSelected'),
-            'update': t('data.notSelectedOptional'),
-            'dlc': t('data.notSelectedDlc'),
+            'update': t('files.optional'),
+            'dlc': t('files.optional'),
             'keys': t('data.notSelected'),
         }
 
         _set_dot(self.folder_cta_dot, style.GREEN if (folder or self.m.base_path) else style.NEUTRAL_DOT)
+        self.folder_cta_title.setText(t('files.folder'))
+        folder_path = getattr(folder, 'folder', '') if folder is not None else ''
+        if not folder_path and self.m.base_path:
+            folder_path = str(Path(self.m.base_path).parent)
+        self.folder_cta_sub.setText(Path(folder_path).name if folder_path else t('build.folderNote'))
+        self.folder_cta_sub.setToolTip(folder_path or (t('build.folderCTA') + ' · ' + t('data.note')
+                                       + ' (' + t('data.folderHint') + ')'))
+        self.pick_folder_btn.setText(t('data.change') if folder_path else t('data.choose'))
+        game = self._resolve_current_build_game()
+        if game is not None:
+            try:
+                art = self.m.artwork.image_path(game.title_id, self.m.engine_path) or ''
+            except Exception:
+                art = ''
+            if art and art != getattr(self, '_base_icon_art', None):
+                self._base_icon_art = art
+                pm = QPixmap(art)
+                if not pm.isNull():
+                    self.base_game_icon.setPixmap(pm.scaled(36, 36, Qt.KeepAspectRatioByExpanding,
+                                                            Qt.SmoothTransformation))
 
         for key, widgets in self.input_rows.items():
             widgets['title'].setText(t(widgets['title_key']))
@@ -5357,7 +5822,9 @@ class MainWindow(QMainWindow):
                 widgets['choose'].setVisible(False)
             else:
                 v = values[key]
-                widgets['path'].setText(v if v else empty_label[key])
+                shown = Path(v).name if v and key in ('base', 'keys') else v
+                widgets['path'].setText(shown if v else empty_label[key])
+                widgets['path'].setToolTip(v)
                 widgets['path'].setObjectName('mono' if v else 'muted')
                 _set_dot(widgets['dot'],
                          style.GREEN if v else (style.AMBER if widgets['req'] else style.NEUTRAL_DOT))
@@ -5377,16 +5844,20 @@ class MainWindow(QMainWindow):
             )
             if verdict.kind == 'fits':
                 _set_dot(self.keycheck_dot, style.GREEN)
-                self.keycheck_lbl.setText(t('keycheck.fits'))
+                self.keycheck_lbl.setStyleSheet(f'color: {style.GREEN}; font-size: 12px;')
+                self.keycheck_lbl.setText('⊘  ' + t('keycheck.fits'))
             elif verdict.kind == 'unreadableKeys':
                 _set_dot(self.keycheck_dot, style.RED)
+                self.keycheck_lbl.setStyleSheet(f'color: {style.RED}; font-size: 12px;')
                 self.keycheck_lbl.setText(t('keycheck.unreadable'))
             elif verdict.kind == 'missingHeaderKey':
                 _set_dot(self.keycheck_dot, style.RED)
+                self.keycheck_lbl.setStyleSheet(f'color: {style.RED}; font-size: 12px;')
                 self.keycheck_lbl.setText(t('keycheck.noHeaderKey'))
             elif verdict.kind == 'wrongHeaderKey':
                 _set_dot(self.keycheck_dot, style.RED)
                 part_name = t('keycheck.part.' + (verdict.part or 'base'))
+                self.keycheck_lbl.setStyleSheet(f'color: {style.RED}; font-size: 12px;')
                 self.keycheck_lbl.setText(t('keycheck.wrongHeaderKey', part_name))
             elif verdict.kind == 'missingKey':
                 _set_dot(self.keycheck_dot, style.AMBER)
@@ -5408,6 +5879,15 @@ class MainWindow(QMainWindow):
         self._refresh_defender()
         self._refresh_running()
 
+    def _select_target(self, target: str) -> None:
+        if self.m.running:
+            return
+        if pu.IS_WIN and target != 'ios':
+            return  # Windows builds the iOS IPA, it cannot play the game
+        self.m.target = target
+        self._refresh_target()
+        self._refresh_all()
+
     def _refresh_target(self) -> None:
         t = self.m.t
         ios = self.m.target == 'ios'
@@ -5415,6 +5895,14 @@ class MainWindow(QMainWindow):
         self.target_btn.setText(t('target.ios' if ios else 'target.mac'))
         self.target_btn.setToolTip(t('target.tip'))
         self.target_hint.setText(t('target.hint.ios' if ios else 'target.hint.mac'))
+        if hasattr(self, 'target_pc_card'):
+            self._target_pc_parts['title'].setText(t('build.mac'))
+            self._target_pc_parts['note'].setText(t('build.macNote'))
+            self._target_ios_parts['title'].setText(t('build.ios'))
+            self._target_ios_parts['note'].setText(t('build.iosNote'))
+            self._style_choice_card(self.target_pc_card, self._target_pc_parts,
+                                    not ios, enabled=not pu.IS_WIN)
+            self._style_choice_card(self.target_ios_card, self._target_ios_parts, ios)
 
     def _toggle_target(self) -> None:
         if self.m.running or pu.IS_WIN:
@@ -5422,12 +5910,20 @@ class MainWindow(QMainWindow):
         self.m.target = 'mac-app' if self.m.target == 'ios' else 'ios'
         self._refresh_target()
 
+    def _toggle_show_all_steps(self) -> None:
+        self._show_all_steps = not self._show_all_steps
+        self._stage_rows_sig = None
+        self._refresh_stages()
+
     def _refresh_stages(self, rebuild: bool = True) -> None:
-        # Overall bar + percent (BuildProcessCard head)
+        # Overall bar + percent (BuildProcessCard head). Rows are rebuilt
+        # only when the visible stage set changes, so live progress lines
+        # repaint labels in place instead of churning widgets (no flicker).
         overall, segments = self._overall_progress()
         stages = list(self.m.stages)
         single = len(stages) == 1
         active = next((st for st in reversed(stages) if st.state == 'running'), None)
+        complete = bool(stages) and all(st.state == 'done' for st in stages) and not self.m.running
         if single and active is not None:
             self.overall_title.setText(active.name)
         elif not stages:
@@ -5435,11 +5931,32 @@ class MainWindow(QMainWindow):
         else:
             self.overall_title.setText(self.m.t('prog.overallTitle'))
         self.overall_pct.setText(f'{int(overall * 100)}%' if overall is not None else '')
-        self.overall_bar.set_progress(overall, [] if single else segments)
+        self.overall_pct.setStyleSheet(
+            f'font-size: 13px; font-weight: 700; color: {style.GREEN};' if complete
+            else 'font-size: 13px; font-weight: 600;')
+        self.overall_bar.set_progress(overall, [] if single else segments, complete=complete)
+        total = int(getattr(self.m, 'total_stages', 0) or 0)
+        current = active.id if active is not None and active.id > 0 else (
+            max((st.id for st in stages if st.id > 0), default=0))
+        if complete and total > 0 and current > 0 and stages:
+            self.stage_badge.setText(self.m.t('prog.stageBadge', min(current, total), total))
+            self.stage_badge.show()
+        else:
+            self.stage_badge.hide()
         self._refresh_progress_visibility()
         if self.m.running and not self._stage_clock_timer.isActive():
             self._stage_clock_timer.start()
-        if rebuild:
+        # Mac collapses future steps behind Show all steps while building.
+        visible = stages
+        if self.m.running and not self._show_all_steps:
+            visible = [st for st in stages if st.state != 'pending']
+        has_hidden = len(visible) != len(stages)
+        self.show_all_steps_btn.setText(self.m.t('prog.showAllSteps'))
+        self.show_all_steps_btn.setVisible(has_hidden or (self.m.running and self._show_all_steps
+                                                          and any(st.state == 'pending' for st in stages)))
+        sig = tuple((st.id, st.name, st.state) for st in visible) + (single,)
+        if rebuild and sig != getattr(self, '_stage_rows_sig', None):
+            self._stage_rows_sig = sig
             while self.stages_col.count():
                 item = self.stages_col.takeAt(0)
                 w_old = item.widget()
@@ -5448,7 +5965,7 @@ class MainWindow(QMainWindow):
                     w_old.deleteLater()
             self._stage_rows = []
             if not single:
-                for st in stages:
+                for st in visible:
                     row_w = QWidget()
                     row_w.setFixedHeight(36)
                     r = QHBoxLayout(row_w)
@@ -5475,7 +5992,6 @@ class MainWindow(QMainWindow):
                     pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
                     pct.setStyleSheet('font-size: 13px;')
                     r.addWidget(pct)
-                    row_w.setToolTip('\n'.join(x for x in (st.name, st.detail) if x))
                     self.stages_col.addWidget(row_w)
                     self._stage_rows.append((st, icon, detail, pct))
         # live detail / clock / percent per row (also on the 1s tick)
@@ -5485,12 +6001,28 @@ class MainWindow(QMainWindow):
                 clock = self._clock_text(st.started, st.percent)
                 detail.setText(' · '.join(x for x in (st.detail, clock) if x))
                 pct.setText(f'{int(st.percent)}%' if st.percent > 0 else '')
+            elif st.state in ('done', 'failed'):
+                detail.setText(st.detail)
+                pct.setText('')
             else:
                 detail.setText('')
                 pct.setText('')
         self._refresh_build_header()
         self._refresh_activity_bar()
+        if hasattr(self, 'ready_row'):
+            self._refresh_ready_row()
 
+    def _refresh_ready_row(self) -> None:
+        ipa = self._effective_ipa_path()
+        done = (not self.m.running and bool(self.m.stages)
+                and all(st.state == 'done' for st in self.m.stages)
+                and bool(ipa) and os.path.exists(ipa))
+        self.ready_row.setVisible(done)
+        if done:
+            self.ready_lbl.setText(self.m.t('shell.exportDone', ipa))
+            self.ready_reveal_btn.setText(self.m.t('shell.showInFinder'))
+            self.rebuild_btn.setText(self.m.t('btn.rebuild'))
+            self.rebuild_btn.setEnabled(bool(self.m.can_build))
 
     def _refresh_progress_visibility(self) -> None:
         self.stages_card.setVisible(self.m.running or bool(self.m.stages))
@@ -5500,10 +6032,13 @@ class MainWindow(QMainWindow):
         running = self.m.running
         expanded = not running or self.running_setup.isChecked()
         self.running_setup.setVisible(running)
+        self.setup_card.setVisible(running)
         self.running_setup.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
         self.engine_group.setVisible(expanded)
         self.engine_group.setEnabled(not running)
         self.files_group.setVisible(expanded)
+        self.destination_group.setVisible(expanded)
+        self.destination_group.setEnabled(not running)
         self.target_group.setVisible(expanded)
         self.files_group.setEnabled(not running)
         self.target_group.setEnabled(not running)
@@ -5578,15 +6113,36 @@ class MainWindow(QMainWindow):
         self._refresh_queue_card()
 
     def _append_log(self, s: str) -> None:
-        c = self.log.textCursor()
-        c.movePosition(c.MoveOperation.End)
-        c.insertText(s)
-        self.log.setTextCursor(c)
-        self.log.ensureCursorVisible()
+        # Coalesce bursts into one repaint every 80 ms: live like Mac,
+        # without a layout pass per progress line.
+        self._log_pending = getattr(self, '_log_pending', '') + s
         reason = stale_reason(s)
         if reason and not getattr(self, '_stale_shaders_shown', False):
             self._stale_shaders_shown = True
             self._show_stale_shader_banner(reason)
+        timer = getattr(self, '_log_flush_timer', None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(80)
+            timer.timeout.connect(self._flush_log_pending)
+            self._log_flush_timer = timer
+        if not timer.isActive():
+            timer.start()
+
+    def _flush_log_pending(self) -> None:
+        s = getattr(self, '_log_pending', '')
+        if not s:
+            return
+        self._log_pending = ''
+        bar = self.log.verticalScrollBar()
+        at_bottom = bar.value() >= bar.maximum() - 4
+        c = self.log.textCursor()
+        c.movePosition(c.MoveOperation.End)
+        c.insertText(s)
+        if at_bottom:
+            self.log.setTextCursor(c)
+            self.log.ensureCursorVisible()
 
     def _on_finished(self, ok: bool, note: str) -> None:
         t = self.m.t
@@ -5926,6 +6482,8 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         if hasattr(self, 'drop_overlay') and self.centralWidget():
             self.drop_overlay.setGeometry(self.centralWidget().rect())
+        if hasattr(self, 'coll_viewport'):
+            self._position_carousel_arrows()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.LeftButton and not self.isMaximized():

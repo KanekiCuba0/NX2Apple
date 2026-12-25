@@ -905,7 +905,7 @@ if rf.HAS_QT:
                         batch_refresh_label='',
                         refresh_note=m.t('library.refresh.noteSpecificFast', 'Mario Kart 8', '1.5.0'),
                     )
-                    self.assertIn(m.t('library.readyMacAndIOS').upper(), hero.status_lbl.text())
+                    self.assertIn(m.t('library.readyMacAndIOS'), hero.status_lbl.text())
                     self.assertFalse(hero.refresh_btn.isHidden())
                     self.assertTrue(hero.batch_refresh_btn.isHidden())
 

@@ -113,6 +113,55 @@ class Stage:
     started: float = 0.0        # epoch when the stage began here (Mac Stage.started): its clock
 
 
+def stream_process_lines(proc, on_line) -> None:
+    """Feed a child's output to ``on_line`` the moment each line lands.
+
+    Reads raw chunks (never waits for EOF or a full buffer) and splits on
+    both ``\\n`` and ``\\r`` so carriage-return progress updates stream too.
+    Iterating a text pipe can sit on a partial chunk, which is how the
+    Windows build progress used to jump every ~10 s instead of moving live
+    like on Mac.
+    """
+    out = getattr(proc, 'stdout', None)
+    if out is None:
+        return
+    raw = getattr(out, 'buffer', out)
+    if not hasattr(raw, 'read1') and not hasattr(raw, 'fileno'):
+        for line in out:  # mocked pipes in tests
+            on_line(str(line).rstrip('\r\n'))
+        return
+    read_chunk = getattr(raw, 'read1', None)
+    buf = b''
+    skip_lf = False
+    while True:
+        try:
+            data = read_chunk(65536) if read_chunk is not None else os.read(raw.fileno(), 65536)
+        except (OSError, ValueError):
+            break
+        if not data:
+            break
+        if isinstance(data, str):
+            data = data.encode('utf-8', 'replace')
+        if skip_lf and data.startswith(b'\n'):
+            data = data[1:]
+        skip_lf = False
+        buf += data
+        while True:
+            cut = min((i for i in (buf.find(b'\n'), buf.find(b'\r')) if i >= 0), default=-1)
+            if cut < 0:
+                break
+            term = buf[cut:cut + 1]
+            line, buf = buf[:cut], buf[cut + 1:]
+            on_line(line.decode('utf-8', 'replace'))
+            # swallow the \n half of a \r\n pair, it is one terminator
+            if term == b'\r' and buf.startswith(b'\n'):
+                buf = buf[1:]
+            elif term == b'\r' and not buf:
+                skip_lf = True
+    if buf:
+        on_line(buf.decode('utf-8', 'replace').rstrip('\r\n'))
+
+
 _STAGE_LINE_RE = re.compile(r'^(?:([✓✗⚠])\s*)?\[(\d+)/(\d+)\]\s+(.+)$')
 _PSO_BASES_CACHE: tuple[tuple[str, int, float], int] | None = None
 _PSO_BASES_LOCK = threading.Lock()
@@ -4089,7 +4138,7 @@ class Model(QObject):
                 if pu.IS_WIN:
                     spool_dir = tempfile.mkdtemp(prefix='nspb-spool-')
                     run_env = {**env, 'NSPB_SPOOL_DIR': spool_dir}
-                proc = subprocess.Popen([py] + args, cwd=cwd,
+                proc = subprocess.Popen([py, '-u'] + args, cwd=cwd,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, encoding='utf-8', errors='replace',
                                         bufsize=1, env=run_env,
@@ -4097,9 +4146,7 @@ class Model(QObject):
                 self._proc = proc
                 if _aborted():
                     pu.kill_process_tree(proc)
-                assert proc.stdout is not None
-                for line in proc.stdout:
-                    self._on_line(line.rstrip('\n'))
+                stream_process_lines(proc, self._on_line)
                 proc.wait()
                 ok = proc.returncode == 0 and not _aborted()
             except OSError as e:
@@ -4602,9 +4649,7 @@ class Model(QObject):
                     self._proc = proc
                     if _cancelled():
                         pu.kill_process_tree(proc)
-                    assert proc.stdout is not None
-                    for line in proc.stdout:
-                        self._on_line(line.rstrip('\n'))
+                    stream_process_lines(proc, self._on_line)
                     rc = proc.wait()
                     ok = rc == 0 and not _cancelled()
                 except OSError as e:
@@ -4881,7 +4926,7 @@ class Model(QObject):
                     from .win import big_result as wbig
                     spool_dir = wbig.create_spool_dir(env=env)
                     run_env = {**env, 'NSPB_SPOOL_DIR': spool_dir}
-                proc = subprocess.Popen([active_py] + args, cwd=build_cwd,
+                proc = subprocess.Popen([active_py, '-u'] + args, cwd=build_cwd,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, encoding='utf-8', errors='replace',
                                         bufsize=1, env=run_env,
@@ -4889,9 +4934,7 @@ class Model(QObject):
                 self._proc = proc
                 if getattr(self, '_build_cancelled', False):
                     pu.kill_process_tree(proc)
-                assert proc.stdout is not None
-                for line in proc.stdout:
-                    self._on_line(line.rstrip('\n'))
+                stream_process_lines(proc, self._on_line)
                 proc.wait()
                 ok = proc.returncode == 0 and not getattr(self, '_build_cancelled', False)
             except OSError as e:

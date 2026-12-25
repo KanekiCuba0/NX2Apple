@@ -559,6 +559,10 @@ def child_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     env.setdefault('DOTNET_NOLOGO', '1')
     env.setdefault('PYTHONUTF8', '1')
     env.setdefault('PYTHONIOENCODING', 'utf-8')
+    # Build progress must stream like on Mac: a Python child whose stdout is a
+    # pipe block-buffers it, so --progress lines arrived in ~10 s bursts.
+    # Force unbuffered for every child (driver, shader split, tools it spawns).
+    env['PYTHONUNBUFFERED'] = '1'
     if extra:
         env.update(extra)
     return env

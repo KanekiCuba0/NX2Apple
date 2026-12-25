@@ -199,10 +199,10 @@ class WindowsFinderLocalizationContract(unittest.TestCase):
 
         # Spot-check natural localized adaptations across all 10 languages
         expected_reveals = {
-            'en': 'Show in folder',
+            'en': 'Show in Explorer',
             'zh': '在文件夹中显示',
             'de': 'Im Ordner zeigen',
-            'es': 'Mostrar en la carpeta',
+            'es': 'Mostrar en el Explorador',
             'fr': 'Afficher dans le dossier',
             'it': 'Mostra nella cartella',
             'ja': 'フォルダで表示',

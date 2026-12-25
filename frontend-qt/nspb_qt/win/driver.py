@@ -1441,6 +1441,14 @@ def patch(mod: ModuleType, repo: Path, *, j: int | None = None) -> None:
 def main(argv: list[str] | None = None) -> int:
     """Entry point: check the CLI, build the environment, patch, and run upstream."""
     argv = list(sys.argv[1:] if argv is None else argv)
+    # Progress lines must reach the launcher as they are printed, not in
+    # pipe-buffer bursts: line-buffer both streams even without -u.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(line_buffering=True)  # type: ignore[union-attr]
+        except Exception:
+            pass
+    os.environ['PYTHONUNBUFFERED'] = '1'
     check_cli(argv)
     repo = repo_dir()
     if __package__:

@@ -236,8 +236,8 @@ _WINDOWS_LANG_REPLACEMENTS: dict[str, tuple[tuple[str, str], ...]] = {
         ('这台 Mac', '这台电脑'),
     ),
     'en': (
-        ('Reveal in Finder', 'Show in folder'),
-        ('Show in Finder', 'Show in folder'),
+        ('Reveal in Finder', 'Show in Explorer'),
+        ('Show in Finder', 'Show in Explorer'),
         ('in the Finder sidebar', 'in File Explorer'),
         ('Finder File Sharing', 'File Sharing'),
         ('in the Finder', 'in File Explorer'),
@@ -261,7 +261,7 @@ _WINDOWS_LANG_REPLACEMENTS: dict[str, tuple[tuple[str, str], ...]] = {
         ('Diesem Mac', 'Diesem PC'),
     ),
     'es': (
-        ('Mostrar en el Finder', 'Mostrar en la carpeta'),
+        ('Mostrar en el Finder', 'Mostrar en el Explorador'),
         ('en la barra lateral del Finder', 'en el Explorador de archivos'),
         ('Compartir archivos del Finder', 'Compartir archivos'),
         ('con el Finder', 'con el Explorador de archivos'),

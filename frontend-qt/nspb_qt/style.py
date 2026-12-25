@@ -574,6 +574,41 @@ QPushButton#danger:disabled {{
     color: rgba(255, 255, 255, 0.42);
     border-color: rgba(255, 107, 102, 0.16);
 }}
+QPushButton#dangerOutline {{
+    background: transparent;
+    color: {DANGER};
+    border: 1px solid rgba(255, 107, 102, 0.65);
+    border-radius: {RADIUS_CONTROL}px;
+    padding: 6px 18px;
+    min-height: 22px;
+    font-weight: 600;
+    font-size: 9.5pt;
+    outline: none;
+}}
+QPushButton#dangerOutline:hover {{
+    background: rgba(255, 107, 102, 0.12);
+}}
+QPushButton#dangerOutline:disabled {{
+    color: rgba(255, 107, 102, 0.40);
+    border-color: rgba(255, 107, 102, 0.25);
+}}
+QPushButton#glassPill {{
+    background: rgba(255, 255, 255, 0.07);
+    color: {TEXT};
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: {RADIUS_CONTROL}px;
+    padding: 6px 16px;
+    min-height: 22px;
+    font-size: 9.5pt;
+    font-weight: 600;
+    outline: none;
+}}
+QPushButton#glassPill:hover {{
+    background: rgba(255, 255, 255, 0.12);
+}}
+QPushButton#glassPill:disabled {{
+    color: {FAINT};
+}}
 QPushButton#ghost {{
     background: transparent;
     color: {MUTED};

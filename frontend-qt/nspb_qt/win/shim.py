@@ -958,13 +958,13 @@ if os.name == 'nt' and not os.environ.get('NSPB_SHIM_OFF'):
         resolved = _resolve(rest)
         if resolved is not None:
             return resolved
-        cmd = [sys.executable, _XCRUN] + rest
+        cmd = [sys.executable, '-u', _XCRUN] + rest
         if sum(len(str(a)) + 1 for a in cmd) > _MAX_COMMAND_LINE:
             import json, tempfile
             fd, path = tempfile.mkstemp(prefix='nspb-xcrun-', suffix='.json')
             with os.fdopen(fd, 'w', encoding='utf-8') as f:
                 json.dump(rest, f)
-            return [sys.executable, _XCRUN, '--args-file', path]
+            return [sys.executable, '-u', _XCRUN, '--args-file', path]
         return cmd
 
     def _direct_metal_to_xcrun_rest(tool, raw_args):
@@ -1053,14 +1053,14 @@ if os.name == 'nt' and not os.environ.get('NSPB_SHIM_OFF'):
                 return [dotnet, dll] + args[1:]
         if base in ('python3', 'python3.exe') or base in ('python', 'python.exe'):
             py_exe = os.environ.get('NSPB_PYTHON') or sys.executable
-            return [py_exe] + [a for a in args[1:] if a != '-I']
+            return [py_exe, '-u'] + [a for a in args[1:] if a not in ('-I', '-u')]
         if base in ('spirv-cross', 'spirv-cross.exe'):
             sc = os.environ.get('NSPB_SPIRV_CROSS') or os.environ.get('SPIRV_CROSS')
             if sc and os.path.isfile(sc):
                 return [sc] + args[1:]
         if base in ('bash', 'bash.exe') and len(args) > 1 and \
                 args[1].replace('\\', '/').endswith('dm/ios/tools/build_ipa.sh'):
-            return [sys.executable, _BUILD_APP] + args[2:]
+            return [sys.executable, '-u', _BUILD_APP] + args[2:]
         if base in ('which', 'which.exe') and len(args) == 2:
             return [sys.executable, '-c',
                     'import shutil,sys; p=shutil.which(sys.argv[1]); print(p or ""); '
@@ -1280,6 +1280,7 @@ def build_env(base: dict[str, str] | None = None, python_exe: str | None = None)
                 env['NSPB_SPIRV_CROSS'] = str(p)
     if python_exe:
         env['NSPB_PYTHON'] = str(python_exe)
+    env['PYTHONUNBUFFERED'] = '1'   # live build progress, no pipe-buffer bursts
     env.setdefault('DM_ALLOW_SYSTEM_SPIRV_CROSS', '1')
     env.setdefault('DM_ALLOW_OTHER_METAL', '1')
     # tc.dotnet_dir() first: it knows about the SDK the app installed for itself, which is not on

@@ -305,6 +305,94 @@ def svg_activity(color: str = style.MUTED) -> str:
     )
 
 
+def _stroke(color: str, body: str) -> str:
+    return _svg_wrap(
+        body.replace('{c}', color)
+    )
+
+
+def svg_hammer(color: str = style.ACCENT_INK) -> str:
+    return _stroke(color, '<path d="M14.5 4.5l5 5M12 3l9 9-3.5 3.5-9-9zM11 9.5L4 16.5a2.1 2.1 0 1 0 3 3l7-7" '
+                          'stroke="{c}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>')
+
+
+def svg_refresh(color: str = style.MUTED) -> str:
+    return _stroke(color, '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v5h-5" stroke="{c}" stroke-width="1.7" '
+                          'stroke-linecap="round" stroke-linejoin="round"/>')
+
+
+def svg_sliders(color: str = style.MUTED) -> str:
+    return _stroke(color, '<path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1" stroke="{c}" '
+                          'stroke-width="1.7" stroke-linecap="round"/>'
+                          '<circle cx="16" cy="7" r="2" stroke="{c}" stroke-width="1.7"/>'
+                          '<circle cx="10" cy="12" r="2" stroke="{c}" stroke-width="1.7"/>'
+                          '<circle cx="18" cy="17" r="2" stroke="{c}" stroke-width="1.7"/>')
+
+
+def svg_save(color: str = style.MUTED) -> str:
+    return _stroke(color, '<path d="M5 4h11l3 3v13H5zM8 4v5h8V4M8 20v-7h8v7" stroke="{c}" stroke-width="1.6" '
+                          'stroke-linejoin="round"/>')
+
+
+def svg_wand(color: str = style.MUTED) -> str:
+    return _stroke(color, '<path d="M5 19L16 8M15 3l.7 1.8L17.5 5.5l-1.8.7L15 8l-.7-1.8L12.5 5.5l1.8-.7z'
+                          'M20 10l.5 1.3L21.8 11.8l-1.3.5L20 13.6l-.5-1.3-1.3-.5 1.3-.5z" stroke="{c}" '
+                          'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>')
+
+
+def svg_image(color: str = style.MUTED) -> str:
+    return _stroke(color, '<rect x="3.5" y="5" width="17" height="14" rx="2" stroke="{c}" stroke-width="1.6"/>'
+                          '<circle cx="9" cy="10" r="1.6" fill="{c}"/>'
+                          '<path d="M4 17l5-4 3.5 3L17 12l3.5 3" stroke="{c}" stroke-width="1.6" '
+                          'stroke-linecap="round" stroke-linejoin="round"/>')
+
+
+def svg_pencil(color: str = style.MUTED) -> str:
+    return _stroke(color, '<path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19zM14.5 6.5l3 3" stroke="{c}" '
+                          'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>')
+
+
+def svg_trash(color: str = style.DANGER) -> str:
+    return _stroke(color, '<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v6M14 11v6" stroke="{c}" '
+                          'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>')
+
+
+def svg_eject(color: str = style.DANGER) -> str:
+    return _stroke(color, '<path d="M12 4l7 8H5zM5 19h14" stroke="{c}" stroke-width="1.6" '
+                          'stroke-linecap="round" stroke-linejoin="round"/>')
+
+
+def svg_monitor(color: str = style.MUTED) -> str:
+    return _stroke(color, '<rect x="3" y="4.5" width="18" height="12" rx="2" stroke="{c}" stroke-width="1.6"/>'
+                          '<path d="M9 20.5h6M12 16.5v4" stroke="{c}" stroke-width="1.6" stroke-linecap="round"/>')
+
+
+def svg_phone(color: str = style.MUTED) -> str:
+    return _stroke(color, '<rect x="7" y="2.5" width="10" height="19" rx="2.5" stroke="{c}" stroke-width="1.6"/>'
+                          '<path d="M10.5 18.8h3" stroke="{c}" stroke-width="1.6" stroke-linecap="round"/>')
+
+
+def svg_folder(color: str = style.MUTED) -> str:
+    return _stroke(color, '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" '
+                          'stroke="{c}" stroke-width="1.6" stroke-linejoin="round"/>')
+
+
+def svg_cube(color: str = style.MUTED) -> str:
+    return _stroke(color, '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" stroke="{c}" '
+                          'stroke-width="1.6" stroke-linejoin="round"/>')
+
+
+def svg_layers(color: str = style.MUTED) -> str:
+    return _stroke(color, '<path d="M12 3l9 5-9 5-9-5zM3.5 13L12 17.5 20.5 13M3.5 17L12 21.5 20.5 17" '
+                          'stroke="{c}" stroke-width="1.6" stroke-linejoin="round"/>')
+
+
+def svg_info(color: str = style.MUTED) -> str:
+    return _stroke(color, '<circle cx="12" cy="12" r="9" stroke="{c}" stroke-width="1.6"/>'
+                          '<path d="M12 11v5" stroke="{c}" stroke-width="1.8" stroke-linecap="round"/>'
+                          '<circle cx="12" cy="8" r="1.2" fill="{c}"/>')
+
+
 # ---------------------------------------------------------------- utility primitives
 
 
@@ -1013,11 +1101,24 @@ class HeroBannerWidget(QWidget):
         # Status + Switch 2 + update badge row
         status_row = QHBoxLayout()
         status_row.setSpacing(8)
-        self.dot = StatusDot(style.GREEN, size=8)
+        # Mac hero status chip: dark pill, coloured dot, amber/neutral outline
+        self.status_chip = QFrame()
+        self.status_chip.setObjectName('heroStatusChip')
+        chip_lay = QHBoxLayout(self.status_chip)
+        chip_lay.setContentsMargins(9, 3, 11, 3)
+        chip_lay.setSpacing(6)
+        self.dot = StatusDot(style.AMBER, size=7)
         self.status_lbl = QLabel('')
-        self.status_lbl.setStyleSheet(
-            'font-size: 9pt; font-weight: 700; color: rgba(255,255,255,0.84); letter-spacing: 0.6px;'
+        self.status_lbl.setStyleSheet('font-size: 11px; font-weight: 600; color: #ffffff;')
+        chip_lay.addWidget(self.dot)
+        chip_lay.addWidget(self.status_lbl)
+        self.unverified_chip = QLabel('')
+        self.unverified_chip.setStyleSheet(
+            'background: rgba(0,0,0,0.45); color: rgba(255,255,255,0.85);'
+            'border: 1px solid rgba(255,255,255,0.35); border-radius: 11px;'
+            'padding: 3px 10px; font-size: 11px; font-weight: 600;'
         )
+        self.unverified_chip.hide()
         self.sw2_badge = QLabel('Switch 2')
         self.sw2_badge.setStyleSheet(
             f'background: rgba(255, 240, 214, 0.16); color: {style.ACCENT}; '
@@ -1044,8 +1145,8 @@ class HeroBannerWidget(QWidget):
         self.batch_refresh_btn.clicked.connect(self.batchRefreshClicked.emit)
         self.batch_refresh_btn.hide()
 
-        status_row.addWidget(self.dot)
-        status_row.addWidget(self.status_lbl)
+        status_row.addWidget(self.status_chip)
+        status_row.addWidget(self.unverified_chip)
         status_row.addWidget(self.sw2_badge)
         status_row.addWidget(self.update_badge)
         status_row.addStretch(1)
@@ -1115,13 +1216,27 @@ class HeroBannerWidget(QWidget):
         refresh_note: str = '',
         refresh_enabled: bool = True,
         batch_refresh_enabled: bool = True,
+        unverified_label: str = '',
+        primary_icon: str = '',
     ) -> None:
         self._title_id = title_id
         self._title_text = title
         self.title_lbl.setText(title)
         self.sub_lbl.setText(subtitle)
-        self.status_lbl.setText(status_text.upper())
+        self.status_lbl.setText(status_text)
         self.dot.set_color(status_color)
+        self.status_chip.setStyleSheet(
+            'QFrame#heroStatusChip { background: rgba(0,0,0,0.55);'
+            f' border: 1px solid {status_color}; border-radius: 11px; }}'
+        )
+        self.status_chip.setVisible(bool(status_text))
+        self.unverified_chip.setText(unverified_label)
+        self.unverified_chip.setVisible(bool(unverified_label))
+        if primary_icon == 'hammer':
+            self.primary_btn.setIcon(render_svg_icon(svg_hammer(style.ACCENT_INK), 16))
+            self.primary_btn.setIconSize(QSize(16, 16))
+        else:
+            self.primary_btn.setIcon(QIcon())
         self.primary_btn.setText(primary_label)
         self.primary_btn.setEnabled(primary_enabled)
         self.manage_btn.setText('⋯')
@@ -1647,6 +1762,7 @@ class SegmentedProgressBar(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._value: float | None = None
+        self._complete = False
         self._segments: list[tuple[float, float | None, str]] = []
         self._phase = 0.0
         self.setFixedHeight(8)
@@ -1656,7 +1772,8 @@ class SegmentedProgressBar(QWidget):
         self._timer.setInterval(50)
         self._timer.timeout.connect(self._tick)
 
-    def set_progress(self, value: float | None, segments: list[tuple[float, float | None, str]]) -> None:
+    def set_progress(self, value: float | None, segments: list[tuple[float, float | None, str]], *, complete: bool = False) -> None:
+        self._complete = bool(complete)
         self._value = None if value is None else min(max(value, 0.0), 1.0)
         self._segments = list(segments)
         indeterminate = self._value is None or any(
@@ -1688,43 +1805,32 @@ class SegmentedProgressBar(QWidget):
         if w <= 0:
             return
         track = QColor(255, 255, 255, 26)
-        fill = QColor(255, 255, 255, 230)  # DS.Color.textPrimary, the Mac tint
-        segs = self._segments or [(1.0, self._value, 'running' if self._value is not None else 'pending')]
-        total = sum(max(0.1, s[0]) for s in segs) or 1.0
-        gap = 3.0 if len(segs) > 1 else 0.0
-        avail = w - gap * (len(segs) - 1)
-        x = 0.0
-        for weight, frac, state in segs:
-            seg_w = avail * max(0.1, weight) / total
-            rect = QRectF(x, 0, seg_w, h)
-            path = QPainterPath()
-            path.addRoundedRect(rect, h / 2, h / 2)
-            p.setPen(Qt.NoPen)
-            p.setBrush(track)
-            p.drawPath(path)
-            if state == 'failed':
-                p.save()
-                p.setClipPath(path)
-                p.fillRect(QRectF(x, 0, seg_w * min(max(frac or 0.0, 0.0), 1.0), h), QColor(style.RED))
-                p.restore()
-            elif frac is None and state == 'running':
-                # indeterminate: a soft cream pulse travelling the segment
-                p.save()
-                p.setClipPath(path)
-                pulse_w = max(28.0, seg_w * 0.32)
-                px = x - pulse_w + (seg_w + pulse_w) * self._phase
-                grad = QLinearGradient(px, 0, px + pulse_w, 0)
-                grad.setColorAt(0.0, QColor(255, 240, 214, 0))
-                grad.setColorAt(0.5, QColor(255, 240, 214, 210))
-                grad.setColorAt(1.0, QColor(255, 240, 214, 0))
-                p.fillRect(QRectF(px, 0, pulse_w, h), grad)
-                p.restore()
-            elif frac:
-                p.save()
-                p.setClipPath(path)
-                p.fillRect(QRectF(x, 0, seg_w * min(max(frac, 0.0), 1.0), h), fill)
-                p.restore()
-            x += seg_w + gap
+        # Mac BuildProcessCard: one continuous bar, cream while building and
+        # amber at 100% (the stage rows below carry the per-stage detail).
+        rect = QRectF(0, 0, w, h)
+        path = QPainterPath()
+        path.addRoundedRect(rect, h / 2, h / 2)
+        p.setPen(Qt.NoPen)
+        p.setBrush(track)
+        p.drawPath(path)
+        failed = any(state == 'failed' for _w, _f, state in self._segments)
+        if self._value is None:
+            p.save()
+            p.setClipPath(path)
+            pulse_w = max(28.0, w * 0.32)
+            px = -pulse_w + (w + pulse_w) * self._phase
+            grad = QLinearGradient(px, 0, px + pulse_w, 0)
+            grad.setColorAt(0.0, QColor(255, 240, 214, 0))
+            grad.setColorAt(0.5, QColor(255, 240, 214, 210))
+            grad.setColorAt(1.0, QColor(255, 240, 214, 0))
+            p.fillRect(QRectF(px, 0, pulse_w, h), grad)
+            p.restore()
+        elif self._value > 0:
+            fill = QColor(style.RED) if failed else QColor(style.AMBER if self._complete else style.ACCENT)
+            p.save()
+            p.setClipPath(path)
+            p.fillRect(QRectF(0, 0, w * min(max(self._value, 0.0), 1.0), h), fill)
+            p.restore()
 
 
 class StageStatusIcon(QWidget):

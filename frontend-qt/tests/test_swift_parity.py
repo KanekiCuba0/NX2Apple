@@ -1856,12 +1856,12 @@ class ParityWindowTests(unittest.TestCase):
             self.assertTrue(ok_reset)
             self.assertTrue(m.shell_cache_is_default)
 
-            # 5 & 7. Segmented control non-overlapping segments with gap >= 5px
-            rects = w.ipa_kind_seg._segment_rects()
-            self.assertEqual(len(rects), 3)
-            r0, r1, r2 = rects[0][2], rects[1][2], rects[2][2]
-            self.assertGreaterEqual(r1.left() - r0.right(), 5.0)
-            self.assertGreaterEqual(r2.left() - r1.right(), 5.0)
+            # 5 & 7. Mac Install/Export segmented: non-overlapping segments.
+            # The IPA kind itself is the three Mac choice cards now.
+            rects = w.install_mode_seg._segment_rects()
+            self.assertEqual(len(rects), 2)
+            self.assertGreaterEqual(rects[1][2].left() - rects[0][2].right(), 2.0)
+            self.assertEqual(set(w.ipa_kind_cards), {'shared', 'oneGame', 'framework'})
 
             # 6. Step 1 & Step 3 reveal buttons + Copy game data button enabled when archive exists,
             # while redundant buttons on the Start Build row stay hidden
@@ -2857,7 +2857,7 @@ class ParityWindowTests(unittest.TestCase):
                 for code in ('en', 'zh'):
                     m.set_lang(Lang(code))
                     self.app.processEvents()
-                    self.assertEqual(w.hero.status_lbl.text(), m.t('library.readyIOS').upper())
+                    self.assertEqual(w.hero.status_lbl.text(), m.t('library.chip.iosOnly'))
                     self.assertEqual(w.hero.primary_btn.text(), m.t('install.reveal'))
                     w.hero.primary_btn.click()
                     self.app.processEvents()
