@@ -88,7 +88,10 @@ from .widgets import (
     render_svg_pixmap,
     svg_chevron_left,
     svg_chevron_right,
+    svg_activity,
     svg_gamepad,
+    svg_list,
+    svg_search,
     svg_settings,
     svg_win_close,
     svg_win_maximize,
@@ -308,14 +311,9 @@ class MainWindow(QMainWindow):
         self.scroll.setWidget(scroll_body)
 
         self.stack.addWidget(self.scroll)
-        # Dark Glass sidebar (fork): always-visible left rail, synced with the top segmented nav.
-        self.side_bar = self._build_side_bar()
-        body_row = QHBoxLayout()
-        body_row.setContentsMargins(0, 0, 0, 0)
-        body_row.setSpacing(0)
-        body_row.addWidget(self.side_bar)
-        body_row.addWidget(self.stack, 1)
-        root_col.addLayout(body_row, 1)
+        # macOS launcher layout (video): no left sidebar, content is full width under the
+        # 64px glass top bar. Supported games / activity live in the top bar icon group.
+        root_col.addWidget(self.stack, 1)
 
         # 4. Bottom Global Activity Bar
         self.activity_bar = self._build_activity_bar()
@@ -397,6 +395,8 @@ class MainWindow(QMainWindow):
     def _focus_search(self) -> None:
         if self._current_page != 'library':
             self._switch_page('library')
+        self.search_btn.hide()
+        self.search_input.show()
         self.search_input.setFocus(Qt.ShortcutFocusReason)
         self.search_input.selectAll()
 
@@ -407,6 +407,8 @@ class MainWindow(QMainWindow):
         if self.search_input.hasFocus() or self.search_input.text():
             self.search_input.clear()
             self.search_input.clearFocus()
+            self.search_input.hide()
+            self.search_btn.show()
             return
         if self._current_page == 'settings':
             self._switch_page(self._last_main_page or 'library')
@@ -469,20 +471,48 @@ class MainWindow(QMainWindow):
         right_lay.setSpacing(8)
         right_lay.addStretch(1)
 
+        # macOS: a glass magnifier circle that opens into the search field in the bar itself
+        self.search_btn = QPushButton('')
+        self.search_btn.setObjectName('iconBtn')
+        self.search_btn.setFixedSize(36, 36)
+        self.search_btn.setIconSize(QSize(17, 17))
+        self.search_btn.setIcon(render_svg_icon(svg_search(style.TEXT), 17))
+        self.search_btn.setToolTip(self.m.t('library.search'))
+        self.search_btn.setAccessibleName(self.m.t('library.search'))
+        self.search_btn.setCursor(Qt.PointingHandCursor)
+        self.search_btn.clicked.connect(self._focus_search)
+        right_lay.addWidget(self.search_btn)
+
         self.search_input = QLineEdit()
         self.search_input.setObjectName('searchField')
         self.search_input.setPlaceholderText(self.m.t('library.search'))
-        self.search_input.setMinimumWidth(104)
-        self.search_input.setMaximumWidth(188)
-        self.search_input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.search_input.setFixedWidth(210)
+        self.search_input.setFixedHeight(36)
         self.search_input.setClearButtonEnabled(True)
         self.search_input.textChanged.connect(self._on_search_changed)
+        self.search_input.hide()
         bar.search_box = self.search_input
         right_lay.addWidget(self.search_input)
 
+        for attr, icon, key, handler in (
+            ('supported_btn', svg_list, 'supported.title', self._open_supported_games),
+            ('activity_btn', svg_activity, 'activity.button', self._open_activity_log),
+        ):
+            btn = QPushButton('')
+            btn.setObjectName('iconBtn')
+            btn.setFixedSize(36, 36)
+            btn.setIconSize(QSize(18, 18))
+            btn.setIcon(render_svg_icon(icon(style.MUTED), 18))
+            btn.setToolTip(self.m.t(key))
+            btn.setAccessibleName(self.m.t(key))
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(handler)
+            setattr(self, attr, btn)
+            right_lay.addWidget(btn)
+
         self.settings_btn = QPushButton('')
         self.settings_btn.setObjectName('iconBtn')
-        self.settings_btn.setFixedSize(34, 34)
+        self.settings_btn.setFixedSize(36, 36)
         self.settings_btn.setIconSize(QSize(18, 18))
         self.settings_btn.setIcon(render_svg_icon(svg_settings(style.MUTED), 18))
         self.settings_btn.setToolTip(self.m.t('nav.settings'))
@@ -541,53 +571,6 @@ class MainWindow(QMainWindow):
 
         return bar
 
-    def _build_side_bar(self) -> QFrame:
-        """Always-visible Dark Glass left rail (Library / Builds / Settings), like the
-        macOS launcher's glass navigation. Pure navigation: it only calls _switch_page."""
-        bar = QFrame()
-        bar.setObjectName('sideBar')
-        bar.setFixedWidth(220)
-        col = QVBoxLayout(bar)
-        col.setContentsMargins(14, 18, 14, 14)
-        col.setSpacing(6)
-        brand = QLabel('NX2Apple')
-        brand.setObjectName('sideBrand')
-        col.addWidget(brand)
-        sub = QLabel('Dark Glass · Windows')
-        sub.setObjectName('sideSub')
-        col.addWidget(sub)
-        col.addSpacing(14)
-        self._side_btns: dict[str, QPushButton] = {}
-        for page_id, key in (
-            ('library', 'nav.library'),
-            ('builds', 'nav.builds'),
-            ('settings', 'nav.settings'),
-        ):
-            btn = QPushButton(self.m.t(key))
-            btn.setObjectName('sideNavBtn')
-            btn.setCheckable(True)
-            btn.setCursor(Qt.PointingHandCursor)
-            btn.clicked.connect(lambda _checked=False, p=page_id: self._switch_page(p))
-            self._side_btns[page_id] = btn
-            col.addWidget(btn)
-        col.addSpacing(14)
-        for key, handler in (('supported.title', self._open_supported_games),
-                             ('activity.button', self._open_activity_log)):
-            btn = QPushButton(self.m.t(key))
-            btn.setObjectName('sideNavBtn')
-            btn.setCursor(Qt.PointingHandCursor)
-            btn.clicked.connect(handler)
-            col.addWidget(btn)
-        col.addStretch(1)
-        self.side_status = QLabel('')
-        self.side_status.setObjectName('sideStatus')
-        self.side_status.setWordWrap(True)
-        col.addWidget(self.side_status)
-        foot = QLabel(f'v{APP_VERSION}')
-        foot.setObjectName('sideSub')
-        col.addWidget(foot)
-        return bar
-
     def _switch_page(self, page_id: str) -> None:
         self._current_page = page_id
         if page_id in ('library', 'builds'):
@@ -598,8 +581,6 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(0)
         self.scroll.verticalScrollBar().setValue(0)
         self.nav_seg.set_selected(page_id if page_id in ('library', 'builds') else '')
-        for pid, btn in getattr(self, '_side_btns', {}).items():
-            btn.setChecked(pid == page_id)
         is_settings = page_id == 'settings'
         target_btn_name = 'iconBtnActive' if is_settings else 'iconBtn'
         self.settings_btn.setIcon(
@@ -611,7 +592,9 @@ class MainWindow(QMainWindow):
             if st is not None:
                 st.unpolish(self.settings_btn)
                 st.polish(self.settings_btn)
-        self.search_input.setVisible(page_id == 'library')
+        on_library = page_id == 'library'
+        self.search_btn.setVisible(on_library and not self.search_input.text())
+        self.search_input.setVisible(on_library and bool(self.search_input.text()))
         self.top_bar.recenter_nav()
         self._refresh_activity_bar()
         if page_id == 'library':
@@ -722,59 +705,68 @@ class MainWindow(QMainWindow):
 
         self.lib_stack = QStackedWidget()
 
-        # 0A: Empty Library Welcome State (mirrors emptyLibrary in LauncherView+Library.swift)
+        # 0A: Empty library, exactly like the macOS launcher (LibraryEmptyState.swift):
+        # surface-to-page gradient hero band, huge left-aligned title at the bottom,
+        # cream primary pill + glass folder pill, then the collection placeholder row.
         empty = QWidget()
+        empty.setObjectName('emptyLibrary')
         ecol = QVBoxLayout(empty)
-        ecol.setContentsMargins(40, 60, 40, 60)
-        ecol.setSpacing(14)
+        ecol.setContentsMargins(0, 0, 0, 0)
+        ecol.setSpacing(0)
         ecol.addStretch(1)
 
-        icon_badge = QFrame()
-        icon_badge.setObjectName('emptyLibBadge')
-        icon_badge.setFixedSize(84, 84)
-        icon_badge.setStyleSheet(
-            'QFrame#emptyLibBadge {'
-            ' background: rgba(255, 240, 214, 0.08);'
-            ' border: 1px solid rgba(255, 240, 214, 0.22);'
-            ' border-radius: 42px;'
-            '}'
+        hero_col = QVBoxLayout()
+        hero_col.setContentsMargins(34, 0, 34, 24)
+        hero_col.setSpacing(14)
+        self.lib_welcome_title = QLabel(self.m.t('library.empty.title'))
+        self.lib_welcome_title.setWordWrap(True)
+        self.lib_welcome_title.setStyleSheet(
+            'font-size: 40pt; font-weight: 800; color: #ffffff; letter-spacing: -1px;'
         )
-        ib_lay = QVBoxLayout(icon_badge)
-        ib_lay.setContentsMargins(0, 0, 0, 0)
-        self.empty_lib_icon = QLabel()
-        self.empty_lib_icon.setAlignment(Qt.AlignCenter)
-        self.empty_lib_icon.setStyleSheet('background: transparent; border: none;')
-        self.empty_lib_icon.setPixmap(render_svg_pixmap(svg_gamepad(style.ACCENT), 42))
-        ib_lay.addWidget(self.empty_lib_icon)
-        ecol.addWidget(icon_badge, 0, Qt.AlignHCenter)
-
-        self.lib_welcome_title = QLabel(self.m.t('library.welcome'))
-        self.lib_welcome_title.setAlignment(Qt.AlignCenter)
-        self.lib_welcome_title.setStyleSheet('font-size: 26pt; font-weight: 800; color: #ffffff;')
-        ecol.addWidget(self.lib_welcome_title)
-
+        hero_col.addWidget(self.lib_welcome_title)
         self.lib_welcome_note = QLabel(self.m.t('library.welcomeNote'))
         self.lib_welcome_note.setObjectName('pageNote')
-        self.lib_welcome_note.setAlignment(Qt.AlignCenter)
         self.lib_welcome_note.setWordWrap(True)
-        ecol.addWidget(self.lib_welcome_note)
-        ecol.addSpacing(10)
+        hero_col.addWidget(self.lib_welcome_note)
 
         btn_row = QHBoxLayout()
-        btn_row.addStretch(1)
+        btn_row.setSpacing(12)
         self.lib_first_build_btn = QPushButton('+ ' + self.m.t('library.firstBuild'))
-        self.lib_first_build_btn.setObjectName('primary')
+        self.lib_first_build_btn.setObjectName('heroPlay')
+        self.lib_first_build_btn.setFixedHeight(48)
         self.lib_first_build_btn.setCursor(Qt.PointingHandCursor)
         self.lib_first_build_btn.clicked.connect(lambda: self._switch_page('builds'))
         btn_row.addWidget(self.lib_first_build_btn)
-
-        self.lib_choose_folder_btn = QPushButton(self.m.t('library.chooseFolder'))
+        self.lib_choose_folder_btn = QPushButton(self.m.t('builds.empty.addBuilds'))
+        self.lib_choose_folder_btn.setObjectName('heroSecondary')
+        self.lib_choose_folder_btn.setFixedHeight(48)
         self.lib_choose_folder_btn.setCursor(Qt.PointingHandCursor)
         self.lib_choose_folder_btn.clicked.connect(self._pick_library_folder)
         btn_row.addWidget(self.lib_choose_folder_btn)
         btn_row.addStretch(1)
-        ecol.addLayout(btn_row)
-        ecol.addStretch(1)
+        hero_col.addLayout(btn_row)
+        ecol.addLayout(hero_col)
+
+        # Collection placeholder row (LibraryCarouselPlaceholder): title + ghost cards
+        coll_col = QVBoxLayout()
+        coll_col.setContentsMargins(34, 14, 34, 20)
+        coll_col.setSpacing(12)
+        coll_lbl = QLabel(self.m.t('library.collection'))
+        coll_lbl.setStyleSheet('font-size: 15px; font-weight: 700; color: rgba(255,255,255,0.9);')
+        coll_col.addWidget(coll_lbl)
+        ghost_row = QHBoxLayout()
+        ghost_row.setSpacing(16)
+        for _i in range(5):
+            ghost = QFrame()
+            ghost.setFixedSize(222, 125)
+            ghost.setStyleSheet(
+                'background: rgba(255,255,255,0.05);'
+                'border: 1px solid rgba(255,255,255,0.05); border-radius: 12px;'
+            )
+            ghost_row.addWidget(ghost)
+        ghost_row.addStretch(1)
+        coll_col.addLayout(ghost_row)
+        ecol.addLayout(coll_col)
         self.lib_stack.addWidget(empty)
 
         # 0B: Populated Library (Hero showcase + Collection horizontal strip)
@@ -793,7 +785,7 @@ class MainWindow(QMainWindow):
         # Collection section below Hero
         coll_wrap = QWidget()
         ccol = QVBoxLayout(coll_wrap)
-        ccol.setContentsMargins(36, 14, 36, 20)
+        ccol.setContentsMargins(34, 14, 34, 20)
         ccol.setSpacing(12)
 
         chead = QHBoxLayout()
@@ -962,10 +954,10 @@ class MainWindow(QMainWindow):
 
     def _refresh_library(self) -> None:
         self._refresh_defender()
-        self.lib_welcome_title.setText(self.m.t('library.welcome'))
+        self.lib_welcome_title.setText(self.m.t('library.empty.title'))
         self.lib_welcome_note.setText(self.m.t('library.welcomeNote'))
         self.lib_first_build_btn.setText('+ ' + self.m.t('library.firstBuild'))
-        self.lib_choose_folder_btn.setText(self.m.t('library.chooseFolder'))
+        self.lib_choose_folder_btn.setText(self.m.t('builds.empty.addBuilds'))
         self.coll_title_lbl.setText(self.m.t('library.collection'))
         self.coll_filter_seg.set_items(
             [('owned', self.m.t('filter.owned')), ('built', self.m.t('filter.built')),
@@ -977,10 +969,6 @@ class MainWindow(QMainWindow):
             selected=self._library_sort,
         )
         self.rescan_lib_btn.setText(self.m.t('library.rescan'))
-        if hasattr(self, 'side_status'):
-            total = len(self.m.library.games)
-            built = sum(1 for g in self.m.library.games if g.has_any_build)
-            self.side_status.setText(self.m.t('library.gameCount', total) + f' · {built} ✓')
         self.scroll_left_btn.setToolTip(self.m.t('library.scrollBack'))
         self.scroll_left_btn.setAccessibleName(self.m.t('library.scrollBack'))
         self.scroll_right_btn.setToolTip(self.m.t('library.scrollForward'))

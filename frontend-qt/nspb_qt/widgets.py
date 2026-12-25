@@ -269,6 +269,28 @@ def svg_chevron_down(color: str = style.MUTED) -> str:
     )
 
 
+def svg_search(color: str = style.MUTED) -> str:
+    return _svg_wrap(
+        f'<circle cx="10.5" cy="10.5" r="6.5" stroke="{color}" stroke-width="1.8"/>'
+        f'<path d="M15.5 15.5L21 21" stroke="{color}" stroke-width="1.8" stroke-linecap="round"/>'
+    )
+
+
+def svg_list(color: str = style.MUTED) -> str:
+    return _svg_wrap(
+        f'<path d="M8.5 6h12M8.5 12h12M8.5 18h12" stroke="{color}" stroke-width="1.8" stroke-linecap="round"/>'
+        f'<circle cx="4" cy="6" r="1.3" fill="{color}"/><circle cx="4" cy="12" r="1.3" fill="{color}"/>'
+        f'<circle cx="4" cy="18" r="1.3" fill="{color}"/>'
+    )
+
+
+def svg_activity(color: str = style.MUTED) -> str:
+    return _svg_wrap(
+        f'<path d="M3 12h4l2.5-6 4 12L16 12h5" stroke="{color}" stroke-width="1.8" '
+        f'stroke-linecap="round" stroke-linejoin="round"/>'
+    )
+
+
 # ---------------------------------------------------------------- utility primitives
 
 
@@ -972,7 +994,7 @@ class HeroBannerWidget(QWidget):
         self._switch2_text: str = 'Switch 2'
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(36, 28, 36, 28)
+        lay.setContentsMargins(34, 28, 34, 24)
         lay.setSpacing(10)
         lay.addStretch(1)
 
@@ -1020,7 +1042,7 @@ class HeroBannerWidget(QWidget):
         # Giant game title
         self.title_lbl = QLabel('')
         self.title_lbl.setWordWrap(True)
-        self.title_lbl.setStyleSheet('font-size: 28pt; font-weight: 800; color: #ffffff;')
+        self.title_lbl.setStyleSheet('font-size: 38pt; font-weight: 800; color: #ffffff; letter-spacing: -1px;')
         lay.addWidget(self.title_lbl)
 
         # Subtitle (Title ID / output note)
