@@ -34,6 +34,8 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QListWidget,
+    QListWidgetItem,
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
@@ -50,6 +52,7 @@ from . import library as lib
 from . import platform_util as pu
 from . import refresh_flow as rf
 from . import seed_compression as sc
+from . import supported_games as sg
 from . import style
 from .amiibo_dialog import AmiiboDialog
 from .app_update import APP_VERSION
@@ -224,7 +227,13 @@ class MainWindow(QMainWindow):
         self._current_page = 'library'
         self._last_main_page = 'library'
         self._failed = False
-        self._library_filter = 'owned'  # 'owned' or 'built'
+        self._library_filter = str(self.m.settings.value('desktopLibraryFilter', 'owned'))
+        if self._library_filter not in ('owned', 'built', 'ios'):
+            self._library_filter = 'owned'
+        self._library_sort = str(self.m.settings.value('librarySort', 'recent'))
+        if self._library_sort not in ('recent', 'name'):
+            self._library_sort = 'recent'
+        self._settings_category = 'general'
         self._search_query = ''
         self._drive_folder = ''
         self._drive_status: tuple[str, str, str] | None = None
@@ -375,6 +384,10 @@ class MainWindow(QMainWindow):
             (QKeySequence('Ctrl+1'), lambda: self._switch_page('library')),
             (QKeySequence('Ctrl+2'), lambda: self._switch_page('builds')),
             (QKeySequence('Ctrl+,'), lambda: self._switch_page('settings')),
+            (QKeySequence('Ctrl+3'), lambda: self._switch_page('settings')),
+            (QKeySequence('Ctrl+R'), self._rescan_library),
+            (QKeySequence('Ctrl+G'), self._open_supported_games),
+            (QKeySequence('Ctrl+L'), self._open_activity_log),
             (QKeySequence(Qt.Key_Escape), self._handle_escape),
         ):
             sc = QShortcut(seq, self)
@@ -533,7 +546,7 @@ class MainWindow(QMainWindow):
         macOS launcher's glass navigation. Pure navigation: it only calls _switch_page."""
         bar = QFrame()
         bar.setObjectName('sideBar')
-        bar.setFixedWidth(196)
+        bar.setFixedWidth(220)
         col = QVBoxLayout(bar)
         col.setContentsMargins(14, 18, 14, 14)
         col.setSpacing(6)
@@ -557,7 +570,19 @@ class MainWindow(QMainWindow):
             btn.clicked.connect(lambda _checked=False, p=page_id: self._switch_page(p))
             self._side_btns[page_id] = btn
             col.addWidget(btn)
+        col.addSpacing(14)
+        for key, handler in (('supported.title', self._open_supported_games),
+                             ('activity.button', self._open_activity_log)):
+            btn = QPushButton(self.m.t(key))
+            btn.setObjectName('sideNavBtn')
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(handler)
+            col.addWidget(btn)
         col.addStretch(1)
+        self.side_status = QLabel('')
+        self.side_status.setObjectName('sideStatus')
+        self.side_status.setWordWrap(True)
+        col.addWidget(self.side_status)
         foot = QLabel(f'v{APP_VERSION}')
         foot.setObjectName('sideSub')
         col.addWidget(foot)
@@ -778,11 +803,18 @@ class MainWindow(QMainWindow):
         chead.addWidget(self.coll_title_lbl)
 
         self.coll_filter_seg = LauncherSegmented(
-            [('owned', self.m.t('filter.owned')), ('built', self.m.t('filter.built'))],
-            selected='owned',
+            [('owned', self.m.t('filter.owned')), ('built', self.m.t('filter.built')),
+             ('ios', self.m.t('library.section.mobile'))],
+            selected=self._library_filter,
         )
         self.coll_filter_seg.changed.connect(self._on_library_filter_changed)
         chead.addWidget(self.coll_filter_seg)
+        self.coll_sort_seg = LauncherSegmented(
+            [('recent', self.m.t('activity.sort.recent')), ('name', self.m.t('sort.name'))],
+            selected=self._library_sort,
+        )
+        self.coll_sort_seg.changed.connect(self._on_library_sort_changed)
+        chead.addWidget(self.coll_sort_seg)
 
         self.coll_count_lbl = QLabel('')
         self.coll_count_lbl.setObjectName('muted')
@@ -917,11 +949,16 @@ class MainWindow(QMainWindow):
         games = list(self.m.library.games)
         if self._library_filter == 'built':
             games = [g for g in games if g.has_any_build]
+        elif self._library_filter == 'ios':
+            games = [g for g in games if g.is_ready_for_ios]
         if self._search_query:
             q = self._search_query.lower()
             games = [g for g in games if q in g.name.lower() or q in g.title_id.lower()]
         building_tid = (self.m.build_key or '').upper() if getattr(self.m, 'running', False) else ''
-        return sorted(games, key=lambda g: self._library_build_tier(g, building_tid))
+        if getattr(self, '_library_sort', 'recent') == 'name':
+            return sorted(games, key=lambda g: (self._library_build_tier(g, building_tid), g.name.casefold(), g.title_id))
+        return sorted(games, key=lambda g: (self._library_build_tier(g, building_tid),
+                                            -(g.last_built_at or 0)))
 
     def _refresh_library(self) -> None:
         self._refresh_defender()
@@ -931,10 +968,19 @@ class MainWindow(QMainWindow):
         self.lib_choose_folder_btn.setText(self.m.t('library.chooseFolder'))
         self.coll_title_lbl.setText(self.m.t('library.collection'))
         self.coll_filter_seg.set_items(
-            [('owned', self.m.t('filter.owned')), ('built', self.m.t('filter.built'))],
+            [('owned', self.m.t('filter.owned')), ('built', self.m.t('filter.built')),
+             ('ios', self.m.t('library.section.mobile'))],
             selected=self._library_filter,
         )
+        self.coll_sort_seg.set_items(
+            [('recent', self.m.t('activity.sort.recent')), ('name', self.m.t('sort.name'))],
+            selected=self._library_sort,
+        )
         self.rescan_lib_btn.setText(self.m.t('library.rescan'))
+        if hasattr(self, 'side_status'):
+            total = len(self.m.library.games)
+            built = sum(1 for g in self.m.library.games if g.has_any_build)
+            self.side_status.setText(self.m.t('library.gameCount', total) + f' · {built} ✓')
         self.scroll_left_btn.setToolTip(self.m.t('library.scrollBack'))
         self.scroll_left_btn.setAccessibleName(self.m.t('library.scrollBack'))
         self.scroll_right_btn.setToolTip(self.m.t('library.scrollForward'))
@@ -1545,6 +1591,12 @@ class MainWindow(QMainWindow):
 
     def _on_library_filter_changed(self, flt: str) -> None:
         self._library_filter = flt
+        self.m.settings.setValue('desktopLibraryFilter', flt)
+        self._refresh_library()
+
+    def _on_library_sort_changed(self, sort: str) -> None:
+        self._library_sort = sort
+        self.m.settings.setValue('librarySort', sort)
         self._refresh_library()
 
     def _on_search_changed(self, text: str) -> None:
@@ -2996,6 +3048,135 @@ class MainWindow(QMainWindow):
 
     # ================================================================ Page 2: Settings
 
+
+    def _open_supported_games(self) -> None:
+        """Mac SupportedGamesSheet: every engine profile, searchable, owned marked."""
+        games = sg.list_supported(self.m.engine_path)
+        owned = {g.title_id.upper(): g for g in self.m.library.games}
+        dlg = QDialog(self)
+        dlg.setWindowTitle(self.m.t('supported.title'))
+        dlg.resize(720, 620)
+        col = QVBoxLayout(dlg)
+        col.setContentsMargins(22, 18, 22, 18)
+        col.setSpacing(12)
+        head = QLabel(self.m.t('supported.title'))
+        head.setStyleSheet('font-size: 20pt; font-weight: 800;')
+        col.addWidget(head)
+        count = QLabel(self.m.t('supported.count', len(games)))
+        count.setObjectName('muted')
+        col.addWidget(count)
+        search = QLineEdit()
+        search.setPlaceholderText(self.m.t('supported.search'))
+        search.setClearButtonEnabled(True)
+        col.addWidget(search)
+        lst = QListWidget()
+        lst.setObjectName('supportedList')
+        col.addWidget(lst, 1)
+        notes = QLabel('')
+        notes.setObjectName('muted')
+        notes.setWordWrap(True)
+        notes.setMinimumHeight(54)
+        col.addWidget(notes)
+        row = QHBoxLayout()
+        show_btn = QPushButton(self.m.t('supported.show'))
+        show_btn.setEnabled(False)
+        close_btn = QPushButton(self.m.t('queue.close'))
+        close_btn.clicked.connect(dlg.accept)
+        row.addWidget(show_btn)
+        row.addStretch(1)
+        row.addWidget(close_btn)
+        col.addLayout(row)
+
+        def fill(text: str = '') -> None:
+            q = text.strip().casefold()
+            lst.clear()
+            shown = 0
+            for g in games:
+                if q and q not in g.name.casefold() and q not in g.title_id.casefold():
+                    continue
+                shown += 1
+                tags = []
+                if g.edition == 'switch2':
+                    tags.append(self.m.t('switch2.badge'))
+                if g.title_id.upper() in owned:
+                    tags.append('✓ ' + self.m.t('supported.owned'))
+                label = g.name + ('  ·  ' + ' · '.join(tags) if tags else '')
+                item = QListWidgetItem(label)
+                item.setData(Qt.UserRole, g.title_id)
+                lst.addItem(item)
+            if not shown:
+                lst.addItem(QListWidgetItem(self.m.t('supported.none')))
+            count.setText(self.m.t('supported.count', shown))
+
+        def on_select() -> None:
+            item = lst.currentItem()
+            tid = item.data(Qt.UserRole) if item else None
+            game = next((g for g in games if g.title_id == tid), None)
+            if game is None:
+                notes.setText('')
+                show_btn.setEnabled(False)
+                return
+            version = (self.m.t('supported.version', game.version)
+                       if game.version else self.m.t('supported.noVersion'))
+            notes.setText(version + '\n' + (game.notes or self.m.t('supported.noNotes')))
+            show_btn.setEnabled(game.title_id.upper() in owned)
+
+        def show_owned() -> None:
+            item = lst.currentItem()
+            tid = item.data(Qt.UserRole) if item else None
+            if tid and tid.upper() in owned:
+                self._library_filter = 'owned'
+                self._search_query = ''
+                self.search_input.clear()
+                self.m.library.select(tid)
+                dlg.accept()
+                self._switch_page('library')
+
+        search.textChanged.connect(fill)
+        lst.currentItemChanged.connect(lambda *_: on_select())
+        lst.itemDoubleClicked.connect(lambda *_: show_owned())
+        show_btn.clicked.connect(show_owned)
+        fill()
+        if lst.count():
+            lst.setCurrentRow(0)
+        search.setFocus()
+        dlg.exec()
+
+    def _open_activity_log(self) -> None:
+        """Mac ActivityLogSheet equivalent: the live build/activity log, copyable."""
+        dlg = QDialog(self)
+        dlg.setWindowTitle(self.m.t('activity.title'))
+        dlg.resize(760, 560)
+        col = QVBoxLayout(dlg)
+        col.setContentsMargins(22, 18, 22, 18)
+        col.setSpacing(12)
+        head = QLabel(self.m.t('activity.title'))
+        head.setStyleSheet('font-size: 20pt; font-weight: 800;')
+        col.addWidget(head)
+        total = len(self.m.library.games)
+        built = sum(1 for g in self.m.library.games if g.has_any_build)
+        stats = QLabel(self.m.t('library.gameCount', total) + f' · {built} ✓')
+        stats.setObjectName('muted')
+        col.addWidget(stats)
+        view = QPlainTextEdit()
+        view.setReadOnly(True)
+        view.setPlaceholderText(self.m.t('log.placeholder'))
+        view.setPlainText(self.log.toPlainText() if hasattr(self, 'log') else '')
+        col.addWidget(view, 1)
+        row = QHBoxLayout()
+        copy_btn = QPushButton(self.m.t('diag.copy'))
+        copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(view.toPlainText()))
+        export_btn = QPushButton(self.m.t('log.export'))
+        export_btn.clicked.connect(self._export_log)
+        close_btn = QPushButton(self.m.t('queue.close'))
+        close_btn.clicked.connect(dlg.accept)
+        row.addWidget(copy_btn)
+        row.addWidget(export_btn)
+        row.addStretch(1)
+        row.addWidget(close_btn)
+        col.addLayout(row)
+        dlg.exec()
+
     def _build_settings_page(self) -> QWidget:
         sbody = CenteredColumnWidget(
             max_width=920,
@@ -3008,6 +3189,12 @@ class MainWindow(QMainWindow):
 
         self.settings_heading = CardPageHeading(self.m.t('settings.heading'), self.m.t('settings.note'))
         scol.addWidget(self.settings_heading)
+        self.settings_cat_seg = LauncherSegmented(
+            [(c, self.m.t('settings.cat.' + c)) for c in ('general', 'library', 'controls', 'tools')],
+            selected=self._settings_category,
+        )
+        self.settings_cat_seg.changed.connect(self._on_settings_category_changed)
+        scol.addWidget(self.settings_cat_seg, 0, Qt.AlignLeft)
 
         # 1. Library Card (section.library)
         self.settings_lib_group = CardGroup(title=self.m.t('section.library'))
@@ -3050,8 +3237,37 @@ class MainWindow(QMainWindow):
         self.app_group = self._build_app_card()
         scol.addWidget(self.app_group)
 
+        # Controls category: per-game launch/control options live on each game in
+        # Windows (Manage menu + build target card), like the Mac per-game options.
+        self.controls_group = CardGroup(title=self.m.t('settings.cat.controls'))
+        crow = QLabel(self.m.t('settings.note'))
+        crow.setObjectName('muted')
+        crow.setWordWrap(True)
+        crow.setContentsMargins(18, 13, 18, 13)
+        self.controls_group.add_row(crow)
+        scol.addWidget(self.controls_group)
+
         scol.addStretch(1)
+        self._apply_settings_category()
         return sbody
+
+    def _on_settings_category_changed(self, category: str) -> None:
+        self._settings_category = category
+        if hasattr(self, 'settings_cat_seg'):
+            self.settings_cat_seg.set_selected(category)
+        self._apply_settings_category()
+
+    def _apply_settings_category(self) -> None:
+        cat = getattr(self, '_settings_category', 'general')
+        groups = {
+            'general': getattr(self, 'app_group', None),
+            'library': getattr(self, 'settings_lib_group', None),
+            'controls': getattr(self, 'controls_group', None),
+            'tools': getattr(self, 'tools_group', None),
+        }
+        for name, grp in groups.items():
+            if grp is not None:
+                grp.setVisible(name == cat)
 
     def _build_tools_card(self) -> CardGroup:
         grp = CardGroup(title=self.m.t('section.tools'))

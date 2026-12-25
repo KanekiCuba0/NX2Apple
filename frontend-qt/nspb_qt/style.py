@@ -297,7 +297,7 @@ QPushButton#sideNavBtn {{
     border: 1px solid transparent;
     border-radius: 12px;
     color: {MUTED};
-    font-size: 11pt;
+    font-size: 10.5pt;
     font-weight: 600;
     text-align: left;
     padding: 10px 14px;
@@ -311,6 +311,27 @@ QPushButton#sideNavBtn:checked {{
     color: {ACCENT_INK};
     border-color: {ACCENT};
 }}
+
+QLabel#sideStatus {{
+    font-size: 9pt;
+    color: {MUTED};
+    padding: 8px 4px 2px 4px;
+}}
+QListWidget#supportedList {{
+    background: {CARD};
+    border: 1px solid {HAIRLINE};
+    border-radius: 14px;
+    padding: 6px;
+    outline: none;
+}}
+QListWidget#supportedList::item {{
+    padding: 9px 12px;
+    border-radius: 9px;
+    color: {TEXT};
+}}
+QListWidget#supportedList::item:hover {{ background: {CARD_HOVER}; }}
+QListWidget#supportedList::item:selected {{ background: {ACCENT}; color: {ACCENT_INK}; }}
+
 QLabel {{
     background: transparent;
     color: {TEXT};
