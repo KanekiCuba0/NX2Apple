@@ -3750,19 +3750,31 @@ class MainWindow(QMainWindow):
             return None, segments
         return value, segments
 
-    @staticmethod
-    def _clock_text(started: float, percent: float) -> str:
+    def _clock_text(self, stage) -> str:
+        """Mac Stage.clock: elapsed, then the estimate in words while it holds
+        (percent 5..99, ran 30s+, estimate within 5x of the projection)."""
+        started = getattr(stage, 'started', 0.0)
         if not started:
             return ''
         elapsed = max(0, int(time.time() - started))
-        clock = (f'{elapsed // 3600}:{elapsed % 3600 // 60:02d}:{elapsed % 60:02d}'
-                 if elapsed >= 3600 else f'{elapsed // 60}:{elapsed % 60:02d}')
-        # ETA only from the stage's own share after 30s (Mac remaining() guard)
-        if elapsed >= 30 and 5 <= percent < 100:
-            left = int(elapsed * (100 - percent) / percent)
-            eta = f'{left // 60} min' if left >= 60 else f'{left} s'
-            return f'{clock} · ~{eta}'
-        return clock
+        parts = [f'{elapsed // 3600}:{elapsed % 3600 // 60:02d}:{elapsed % 60:02d}'
+                 if elapsed >= 3600 else f'{elapsed // 60}:{elapsed % 60:02d}']
+        percent = float(getattr(stage, 'percent', 0.0) or 0.0)
+        eta = float(getattr(stage, 'eta', 0.0) or 0.0)
+        eta_at = float(getattr(stage, 'eta_at', 0.0) or 0.0)
+        if eta and eta_at and elapsed >= 30 and 5 <= percent < 100:
+            counted = eta - (time.time() - eta_at)
+            projected = elapsed * (100 - percent) / percent
+            if counted >= 1 and projected > 0 and projected / 5 <= counted <= projected * 5:
+                secs = max(int(counted + 0.999), 1)
+                if secs >= 3600:
+                    dur = f'{secs // 3600}h {secs % 3600 // 60}m' if secs % 3600 // 60 else f'{secs // 3600}h'
+                elif secs >= 60:
+                    dur = f'{secs // 60}m {secs % 60}s' if secs % 60 else f'{secs // 60}m'
+                else:
+                    dur = f'{secs}s'
+                parts.append(self.m.t('prog.etaEstimate', dur))
+        return ' · '.join(parts)
 
     def _refresh_build_header(self) -> None:
         game = self._resolve_current_build_game()
@@ -3785,7 +3797,7 @@ class MainWindow(QMainWindow):
             parts = [t('build.header.building', target)]
             if active is not None:
                 parts.append(active.name)
-                clock = self._clock_text(active.started, active.percent)
+                clock = self._clock_text(active)
                 if clock:
                     parts.append(clock)
             line = ' · '.join(p for p in parts if p)
@@ -3825,8 +3837,8 @@ class MainWindow(QMainWindow):
         grp = CardGroup(title=self.m.t('section.progress'))
         wrap = QWidget()
         col = QVBoxLayout(wrap)
-        col.setContentsMargins(18, 14, 18, 14)
-        col.setSpacing(12)
+        col.setContentsMargins(16, 16, 16, 16)
+        col.setSpacing(16)
         head = QHBoxLayout()
         head.setSpacing(8)
         self.stage_badge = QLabel('')
@@ -3844,9 +3856,13 @@ class MainWindow(QMainWindow):
         self.overall_pct.setStyleSheet('font-size: 13px; font-weight: 600;')
         self.overall_pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         head.addWidget(self.overall_pct)
-        col.addLayout(head)
+        head_wrap = QVBoxLayout()
+        head_wrap.setContentsMargins(0, 0, 0, 0)
+        head_wrap.setSpacing(8)
+        head_wrap.addLayout(head)
         self.overall_bar = SegmentedProgressBar()
-        col.addWidget(self.overall_bar)
+        head_wrap.addWidget(self.overall_bar)
+        col.addLayout(head_wrap)
         self.preparing = QLabel(self.m.t('library.preparing'))
         self.preparing.setObjectName('muted')
         col.addWidget(self.preparing)
@@ -3858,6 +3874,11 @@ class MainWindow(QMainWindow):
         self._stage_rows_sig: tuple | None = None
         self.show_all_steps_btn = QPushButton(self.m.t('prog.showAllSteps'))
         self.show_all_steps_btn.setObjectName('ghost')
+        # DSTextButtonStyle: callout semibold text, no pill, 4px vertical pad
+        self.show_all_steps_btn.setStyleSheet(
+            'QPushButton { background: transparent; border: none; padding: 4px 0px;'
+            ' font-size: 12px; font-weight: 600; text-align: left; }'
+            'QPushButton:hover { background: transparent; text-decoration: underline; }')
         self.show_all_steps_btn.setCursor(Qt.PointingHandCursor)
         self.show_all_steps_btn.clicked.connect(self._toggle_show_all_steps)
         self.show_all_steps_btn.hide()
@@ -5950,10 +5971,16 @@ class MainWindow(QMainWindow):
         visible = stages
         if self.m.running and not self._show_all_steps:
             visible = [st for st in stages if st.state != 'pending']
-        has_hidden = len(visible) != len(stages)
+        elif self.m.running and self._show_all_steps and total > len(stages):
+            from .model import Stage as _Stage
+            known = {st.id for st in stages}
+            visible = stages + [_Stage(name='', state='pending', id=k)
+                                for k in range(1, total + 1) if k not in known]
+            visible.sort(key=lambda st: (st.id <= 0, st.id))
+        has_hidden = len(visible) != len(stages) or (self.m.running and total > len(stages))
         self.show_all_steps_btn.setText(self.m.t('prog.showAllSteps'))
-        self.show_all_steps_btn.setVisible(has_hidden or (self.m.running and self._show_all_steps
-                                                          and any(st.state == 'pending' for st in stages)))
+        self.show_all_steps_btn.setVisible(
+            bool(self.m.running and (total > 1 or len(stages) > 1)))
         sig = tuple((st.id, st.name, st.state) for st in visible) + (single,)
         if rebuild and sig != getattr(self, '_stage_rows_sig', None):
             self._stage_rows_sig = sig
@@ -5980,7 +6007,7 @@ class MainWindow(QMainWindow):
                     elif st.state == 'done':
                         name.setStyleSheet(f'color: {style.MUTED}; font-size: 13px;')
                     else:
-                        name.setStyleSheet('font-size: 13px; font-weight: 600;')
+                        name.setStyleSheet('font-size: 13px; font-weight: 500;')
                     r.addWidget(name)
                     detail = ElidedLabel('', elide_mode=Qt.ElideMiddle,
                                          alignment=Qt.AlignRight | Qt.AlignVCenter)
@@ -5998,11 +6025,13 @@ class MainWindow(QMainWindow):
         for st, icon, detail, pct in getattr(self, '_stage_rows', []):
             icon.set_state(st.state)
             if st.state == 'running':
-                clock = self._clock_text(st.started, st.percent)
+                clock = self._clock_text(st)
                 detail.setText(' · '.join(x for x in (st.detail, clock) if x))
                 pct.setText(f'{int(st.percent)}%' if st.percent > 0 else '')
             elif st.state in ('done', 'failed'):
-                detail.setText(st.detail)
+                # Mac BuildProcessRows shows detail only on the running row
+                # while building; the finished card shows every detail.
+                detail.setText('' if self.m.running else st.detail)
                 pct.setText('')
             else:
                 detail.setText('')

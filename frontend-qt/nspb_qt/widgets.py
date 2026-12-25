@@ -1795,42 +1795,72 @@ class SegmentedProgressBar(QWidget):
         super().hideEvent(event)
 
     def _tick(self) -> None:
-        self._phase = (self._phase + 0.012) % 1.0
+        self._phase = (self._phase + 0.05 / 1.2) % 1.0  # one stripe period per 1.2s (Mac)
         self.update()
 
     def paintEvent(self, _event) -> None:
+        # LauncherProgressBar segmentedBody, pixel for pixel: 2px gaps between
+        # weighted stage segments, radius 2, track ink 12%, fill textPrimary
+        # (white 90%) while building, amber when complete, red on the failed
+        # segment, diagonal barber-pole stripes on an indeterminate segment.
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         w, h = float(self.width()), float(self.height())
         if w <= 0:
             return
-        track = QColor(255, 255, 255, 26)
-        # Mac BuildProcessCard: one continuous bar, cream while building and
-        # amber at 100% (the stage rows below carry the per-stage detail).
-        rect = QRectF(0, 0, w, h)
-        path = QPainterPath()
-        path.addRoundedRect(rect, h / 2, h / 2)
-        p.setPen(Qt.NoPen)
-        p.setBrush(track)
-        p.drawPath(path)
-        failed = any(state == 'failed' for _w, _f, state in self._segments)
-        if self._value is None:
+        track = QColor(255, 255, 255, 31)
+        tint = QColor(255, 255, 255, 230)
+        if self._complete:
+            tint = QColor(style.AMBER)
+        segments = self._segments if len(self._segments) > 1 else [
+            (1.0, self._value, 'failed' if any(s == 'failed' for _w, _f, s in self._segments) else 'running')]
+        spacing = 2.0
+        usable = max(0.0, w - spacing * max(0, len(segments) - 1))
+        total_w = max(0.1, sum(max(0.1, wt) for wt, _f, _s in segments))
+        x = 0.0
+        for wt, frac, state in segments:
+            seg_w = max(2.0, usable * max(0.1, wt) / total_w)
+            rect = QRectF(x, 0, seg_w, h)
+            path = QPainterPath()
+            path.addRoundedRect(rect, 2, 2)
             p.save()
             p.setClipPath(path)
-            pulse_w = max(28.0, w * 0.32)
-            px = -pulse_w + (w + pulse_w) * self._phase
-            grad = QLinearGradient(px, 0, px + pulse_w, 0)
-            grad.setColorAt(0.0, QColor(255, 240, 214, 0))
-            grad.setColorAt(0.5, QColor(255, 240, 214, 210))
-            grad.setColorAt(1.0, QColor(255, 240, 214, 0))
-            p.fillRect(QRectF(px, 0, pulse_w, h), grad)
+            p.setPen(Qt.NoPen)
+            if state == 'done':
+                p.setBrush(tint)
+                p.drawRect(rect)
+            elif state == 'pending':
+                p.setBrush(track)
+                p.drawRect(rect)
+            elif frac is None:
+                base = QColor(tint)
+                base.setAlpha(41)
+                p.setBrush(base)
+                p.drawRect(rect)
+                stripe_c = QColor(tint)
+                stripe_c.setAlpha(115)
+                p.setBrush(stripe_c)
+                period, stripe = h * 3, h * 1.5
+                phase = self._phase * period
+                sx = x - h + phase - period
+                while sx < x + seg_w:
+                    poly = QPainterPath()
+                    poly.moveTo(sx, h)
+                    poly.lineTo(sx + h, 0)
+                    poly.lineTo(sx + h + stripe, 0)
+                    poly.lineTo(sx + stripe, h)
+                    poly.closeSubpath()
+                    p.drawPath(poly)
+                    sx += period
+            else:
+                p.setBrush(track)
+                p.drawRect(rect)
+                fill_w = max(min(seg_w, 2.0), seg_w * min(max(frac, 0.0), 1.0)) if frac > 0 else 0.0
+                if fill_w > 0:
+                    p.setBrush(QColor(style.RED) if state == 'failed' else tint)
+                    p.drawRect(QRectF(x, 0, fill_w, h))
             p.restore()
-        elif self._value > 0:
-            fill = QColor(style.RED) if failed else QColor(style.AMBER if self._complete else style.ACCENT)
-            p.save()
-            p.setClipPath(path)
-            p.fillRect(QRectF(0, 0, w * min(max(self._value, 0.0), 1.0), h), fill)
-            p.restore()
+            x += seg_w + spacing
 
 
 class StageStatusIcon(QWidget):

@@ -165,7 +165,8 @@ class MacParityUiTests(unittest.TestCase):
             visible = [st.name for st, _i, _d, _p in w._stage_rows]
             self.assertEqual(visible, ['extract v0', 'shader split'])
             self.assertFalse(w.show_all_steps_btn.isHidden())
-            self.assertEqual(w._stage_rows[0][2].text(), '19,016 files')
+            # Mac BuildProcessRows: detail only on the running row while building
+            self.assertEqual(w._stage_rows[0][2].text(), '')
             w._toggle_show_all_steps()
             visible = [st.name for st, _i, _d, _p in w._stage_rows]
             self.assertEqual(len(visible), 3)
@@ -210,6 +211,7 @@ class JsonProgressRealtimeTests(unittest.TestCase):
                                     'elapsed': 46.0}))
             st = m.stages[0]
             self.assertIn(f'{done:,} / 11,174 shaders', st.detail)
+            self.assertNotIn('ETA', st.detail)  # clock/estimate live in the row clock, not the detail
             self.assertAlmostEqual(st.percent, done / 11174 * 100, places=3)
         # every event reached the window, the log kept only a summary
         self.assertGreaterEqual(m.emits, 7)

@@ -111,6 +111,8 @@ class Stage:
     percent: float = 0.0
     id: int = 0
     started: float = 0.0        # epoch when the stage began here (Mac Stage.started): its clock
+    eta: float = 0.0            # smoothed seconds left as of eta_at (Mac Stage.eta)
+    eta_at: float = 0.0
 
 
 def stream_process_lines(proc, on_line) -> None:
@@ -5250,17 +5252,22 @@ class Model(QObject):
                     eta = self._eta_smoothed((k, step), float(done), float(total))
                     if note:
                         parts.append(note)
-                    parts.append(self._hms(float(ev.get('elapsed') or 0)))
-                    if eta is not None:
-                        parts.append(f'ETA {self._hms(eta)}')
+                    # Mac keeps detail and clock apart: detail is step + count,
+                    # the row appends elapsed + estimate itself. Putting elapsed
+                    # and ETA in the detail too showed the time three times.
+                    st.eta = eta or 0.0
+                    st.eta_at = time.time() if eta else 0.0
                     st.detail = ' · '.join(parts)
                     # The window updates on every event; the log keeps a readable
                     # summary line every few seconds instead of two per second.
                     now = time.monotonic()
                     if now - getattr(self, '_prog_log_at', 0.0) >= 5.0:
                         self._prog_log_at = now
+                        extras = parts[1:] + [self._hms(float(ev.get('elapsed') or 0))]
+                        if eta is not None:
+                            extras.append(f'ETA {self._hms(eta)}')
                         log_line = (f'[{clock}] [{k}/{self.total_stages}] {st.name} · {step}: '
-                                    f'{frac * 100:.0f}%, ' + ', '.join(parts[1:]))
+                                    f'{frac * 100:.0f}%, ' + ', '.join(extras))
                 elif done is not None:
                     unit = str(ev.get('unit') or '')
                     parts.append(f'{int(done):,}' + (f' {unit}' if unit else ''))
