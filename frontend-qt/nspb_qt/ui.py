@@ -299,7 +299,14 @@ class MainWindow(QMainWindow):
         self.scroll.setWidget(scroll_body)
 
         self.stack.addWidget(self.scroll)
-        root_col.addWidget(self.stack, 1)
+        # Dark Glass sidebar (fork): always-visible left rail, synced with the top segmented nav.
+        self.side_bar = self._build_side_bar()
+        body_row = QHBoxLayout()
+        body_row.setContentsMargins(0, 0, 0, 0)
+        body_row.setSpacing(0)
+        body_row.addWidget(self.side_bar)
+        body_row.addWidget(self.stack, 1)
+        root_col.addLayout(body_row, 1)
 
         # 4. Bottom Global Activity Bar
         self.activity_bar = self._build_activity_bar()
@@ -521,6 +528,41 @@ class MainWindow(QMainWindow):
 
         return bar
 
+    def _build_side_bar(self) -> QFrame:
+        """Always-visible Dark Glass left rail (Library / Builds / Settings), like the
+        macOS launcher's glass navigation. Pure navigation: it only calls _switch_page."""
+        bar = QFrame()
+        bar.setObjectName('sideBar')
+        bar.setFixedWidth(196)
+        col = QVBoxLayout(bar)
+        col.setContentsMargins(14, 18, 14, 14)
+        col.setSpacing(6)
+        brand = QLabel('NX2Apple')
+        brand.setObjectName('sideBrand')
+        col.addWidget(brand)
+        sub = QLabel('Dark Glass · Windows')
+        sub.setObjectName('sideSub')
+        col.addWidget(sub)
+        col.addSpacing(14)
+        self._side_btns: dict[str, QPushButton] = {}
+        for page_id, key in (
+            ('library', 'nav.library'),
+            ('builds', 'nav.builds'),
+            ('settings', 'nav.settings'),
+        ):
+            btn = QPushButton(self.m.t(key))
+            btn.setObjectName('sideNavBtn')
+            btn.setCheckable(True)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _checked=False, p=page_id: self._switch_page(p))
+            self._side_btns[page_id] = btn
+            col.addWidget(btn)
+        col.addStretch(1)
+        foot = QLabel(f'v{APP_VERSION}')
+        foot.setObjectName('sideSub')
+        col.addWidget(foot)
+        return bar
+
     def _switch_page(self, page_id: str) -> None:
         self._current_page = page_id
         if page_id in ('library', 'builds'):
@@ -531,6 +573,8 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(0)
         self.scroll.verticalScrollBar().setValue(0)
         self.nav_seg.set_selected(page_id if page_id in ('library', 'builds') else '')
+        for pid, btn in getattr(self, '_side_btns', {}).items():
+            btn.setChecked(pid == page_id)
         is_settings = page_id == 'settings'
         target_btn_name = 'iconBtnActive' if is_settings else 'iconBtn'
         self.settings_btn.setIcon(

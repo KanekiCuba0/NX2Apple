@@ -279,6 +279,38 @@ QFrame#activityBar {{
     background: {SURFACE};
     border-top: 1px solid {HAIRLINE};
 }}
+QFrame#sideBar {{
+    background: {SURFACE};
+    border-right: 1px solid {HAIRLINE};
+}}
+QLabel#sideBrand {{
+    font-size: 15pt;
+    font-weight: 800;
+    color: {TEXT};
+}}
+QLabel#sideSub {{
+    font-size: 9pt;
+    color: {FAINT};
+}}
+QPushButton#sideNavBtn {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    color: {MUTED};
+    font-size: 11pt;
+    font-weight: 600;
+    text-align: left;
+    padding: 10px 14px;
+}}
+QPushButton#sideNavBtn:hover {{
+    background: {CARD_HOVER};
+    color: {TEXT};
+}}
+QPushButton#sideNavBtn:checked {{
+    background: {ACCENT};
+    color: {ACCENT_INK};
+    border-color: {ACCENT};
+}}
 QLabel {{
     background: transparent;
     color: {TEXT};
