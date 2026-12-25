@@ -3919,7 +3919,7 @@ class Model(QObject):
                 '--title-id', tid,
                 '--seed-cache-dir', str(seed_root),
                 '--work-dir', work_dir,
-                '--progress', 'lines',
+                '--progress', 'json',
             ]
 
             ipa_romfs_stage_dir: Path | None = None
@@ -4727,7 +4727,7 @@ class Model(QObject):
             entry = [str(Path(self.engine_path, 'scripts', 'build_ipa_from_nsp.py'))]
             cwd = self.engine_path
         # a game folder's files are not encrypted: no -k, the keys are not asked for
-        args = entry + [input_dir] + ([] if folder is not None else ['-k', self.keys_path]) + ['--progress', 'lines']
+        args = entry + [input_dir] + ([] if folder is not None else ['-k', self.keys_path]) + ['--progress', 'json']
         if title_id:
             args += ['--title-id', title_id]
         has_work_dir = self.supports_work_dir()
@@ -5154,9 +5154,150 @@ class Model(QObject):
                 ev.set()
                 self._pso_poll_stop = None
 
+    # ---- the script's JSON progress events (--progress json, like the Mac app)
+    # 'lines' mode only prints a progress line every BEAT=30 s, so the count jumped
+    # 563 -> 645 -> 707 shaders with nothing in between. The count itself is real
+    # and current (dmsh_build counts every finished shader and rewrites its
+    # progress file every half second); json mode streams it at that pace, so
+    # the bar and the count move little by little, shader by shader.
+
+    def _eta_smoothed(self, key: tuple, done: float, total: float) -> float | None:
+        """Seconds left at an exponentially smoothed rate, so the ETA stops
+        swinging (9:36 -> 18:06 -> 1:16:30 in one real log)."""
+        now = time.monotonic()
+        samples = getattr(self, '_eta_samples', None)
+        if samples is None:
+            samples = self._eta_samples = {}
+        prev = samples.get(key)
+        if prev is None or done < prev[1]:
+            samples[key] = (now, done, None)
+            return None
+        t0, d0, rate = prev
+        if now - t0 >= 2.0 and done > d0:
+            inst = (done - d0) / (now - t0)
+            rate = inst if rate is None else rate + 0.2 * (inst - rate)
+            samples[key] = (now, done, rate)
+        if not rate or total <= done:
+            return None
+        return (total - done) / rate
+
+    @staticmethod
+    def _hms(s: float) -> str:
+        s = int(s)
+        h, m = divmod(s // 60, 60)
+        return f'{h}:{m:02d}:{s % 60:02d}' if h else f'{m}:{s % 60:02d}'
+
+    def _on_progress_event(self, ev: dict) -> bool:
+        """One --progress json event. Returns False when it is not one of ours."""
+        kind = ev.get('ev')
+        if kind not in ('stage', 'step', 'progress', 'stage_end', 'say', 'shaders_stale', 'game'):
+            return False
+        clock = time.strftime('%H:%M:%S')
+        if kind == 'say':
+            for msg_line in str(ev.get('msg') or '').splitlines():
+                self._on_line(msg_line)
+            return True
+        if kind in ('shaders_stale', 'game'):
+            return True   # the human note that follows arrives as a say event
+        k = int(ev.get('k') or 0)
+        name = str(ev.get('name') or '')
+        lock = self._ensure_pso_lock()
+        log_line = ''
+        with lock:
+            st = next((s for s in self.stages if s.id == k), None)
+            if kind == 'stage':
+                for s in self.stages:
+                    if s.state == 'running' and s.id != k:
+                        s.state = 'done'
+                if st is None:
+                    st = Stage(id=k, name=name, state='running', started=time.time())
+                    self.stages.append(st)
+                else:
+                    st.name = name or st.name
+                    st.state = 'running'
+                    st.started = st.started or time.time()
+                n = int(ev.get('n') or 0)
+                if 0 < n < 1000:
+                    self.total_stages = max(self.total_stages, n)
+                step = str(ev.get('step') or '')
+                if step:
+                    st.detail = step
+                getattr(self, '_eta_samples', {}).pop((k, step), None)
+                self._prog_log_at = 0.0
+                log_line = f'[{clock}] [{k}/{self.total_stages or n}] {st.name}' + (f' · {step}' if step else '') + ' …'
+            elif st is None:
+                return True
+            elif kind == 'step':
+                step = str(ev.get('step') or '')
+                st.detail = step
+                st.percent = 0.0
+                getattr(self, '_eta_samples', {}).pop((k, step), None)
+                self._prog_log_at = 0.0
+                log_line = f'[{clock}] [{k}/{self.total_stages}] {st.name} · {step} …'
+            elif kind == 'progress':
+                done, total = ev.get('done'), ev.get('total')
+                step = str(ev.get('step') or '')
+                note = build_notes.strip_not_cached(str(ev.get('note') or ''))
+                parts = [step] if step else []
+                if done is not None and total:
+                    frac = min(float(done) / float(total), 0.99)
+                    st.percent = frac * 100.0
+                    unit = str(ev.get('unit') or '')
+                    if unit == 'B':
+                        parts.append(f'{float(done) / 2**30:.2f} / {float(total) / 2**30:.2f} GB')
+                    else:
+                        parts.append(f'{int(done):,} / {int(total):,}' + (f' {unit}' if unit else ''))
+                    eta = self._eta_smoothed((k, step), float(done), float(total))
+                    if note:
+                        parts.append(note)
+                    parts.append(self._hms(float(ev.get('elapsed') or 0)))
+                    if eta is not None:
+                        parts.append(f'ETA {self._hms(eta)}')
+                    st.detail = ' · '.join(parts)
+                    # The window updates on every event; the log keeps a readable
+                    # summary line every few seconds instead of two per second.
+                    now = time.monotonic()
+                    if now - getattr(self, '_prog_log_at', 0.0) >= 5.0:
+                        self._prog_log_at = now
+                        log_line = (f'[{clock}] [{k}/{self.total_stages}] {st.name} · {step}: '
+                                    f'{frac * 100:.0f}%, ' + ', '.join(parts[1:]))
+                elif done is not None:
+                    unit = str(ev.get('unit') or '')
+                    parts.append(f'{int(done):,}' + (f' {unit}' if unit else ''))
+                    if note:
+                        parts.append(note)
+                    st.detail = ' · '.join(parts)
+                elif step or note:
+                    st.detail = ' · '.join(x for x in (step, note) if x)
+            elif kind == 'stage_end':
+                ok = bool(ev.get('ok', True))
+                st.state = 'done' if ok else 'failed'
+                if ok and st.percent > 0:
+                    st.percent = 100.0
+                summary = str(ev.get('summary') or '')
+                if summary:
+                    st.detail = summary
+                mark = '⚠' if ev.get('warn') else '✓' if ok else '✗'
+                log_line = (f'[{clock}] {mark} [{k}/{self.total_stages}] {st.name} '
+                            f'({self._hms(float(ev.get("elapsed") or 0))})'
+                            + (f': {summary}' if summary else ''))
+        if log_line:
+            self.log(log_line + '\n')
+            self.log_tail = (self.log_tail + log_line + '\n')[-12000:]
+        self.stagesChanged.emit()
+        return True
+
     def _on_line(self, line: str) -> None:
         """Feed one line of the build's output: stage lines move the stage list, everything
         else goes to the log (which is what the window shows)."""
+        stripped = line.lstrip()
+        if stripped.startswith('{'):
+            try:
+                ev = json.loads(stripped)
+            except ValueError:
+                ev = None
+            if isinstance(ev, dict) and self._on_progress_event(ev):
+                return
         self.log(line + '\n')
         self.log_tail = (self.log_tail + line + '\n')[-12000:]   # what the classifier reads on a failure
         body = re.sub(r'^\[\d\d:\d\d:\d\d\]\s*', '', line).strip()

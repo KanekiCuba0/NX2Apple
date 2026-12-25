@@ -168,6 +168,15 @@ def load_upstream(repo: Path) -> ModuleType:
     started = time.time()
     spec.loader.exec_module(mod)
     del started
+    # Real-time progress: upstream polls its counters every 1 s and streams JSON
+    # count changes every 0.5 s (and 'lines' mode only every BEAT=30 s, which is
+    # why the shader count used to jump ~80 at a time). Poll and stream four
+    # times a second; a slow poll still backs off on its own (elapsed * 5).
+    if hasattr(mod, 'Progress'):
+        mod.Progress.POLL = 0.25
+        mod.Progress.JSON_INTERVAL = 0.25
+    if hasattr(mod, 'BEAT'):
+        mod.BEAT = 2
     if hasattr(mod, 'tree_tar'):
         mod.tree_tar._lock = lambda folder, say=None: True
         mod.tree_tar._unlock = lambda folder: None

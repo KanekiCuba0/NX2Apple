@@ -24,6 +24,11 @@ try:
     HAS_QT = True
 except Exception:
     HAS_QT = False
+try:
+    from PySide6.QtCore import QObject  # noqa: F401
+    HAS_QTCORE = True
+except Exception:
+    HAS_QTCORE = False
 
 from nspb_qt import platform_util as pu
 
@@ -170,6 +175,68 @@ class MacParityUiTests(unittest.TestCase):
             w._refresh_stages()
             self.assertTrue(not w.stage_badge.isHidden())
             self.assertEqual(w.overall_pct.text(), '100%')
+
+
+@unittest.skipUnless(HAS_QTCORE, 'model imports PySide6.QtCore')
+class JsonProgressRealtimeTests(unittest.TestCase):
+    """--progress json: the shader count moves little by little, not in 30 s jumps."""
+
+    def _model(self):
+        from nspb_qt.model import Model
+        m = Model.__new__(Model)
+        m.stages = []
+        m.total_stages = 0
+        m.log_tail = ''
+        m._last_error = ''
+        m.ipa_path = ''
+        m.logs = []
+        m.log = m.logs.append
+        m.emits = 0
+        class _Sig:
+            def emit(inner):
+                m.emits += 1
+        m.stagesChanged = _Sig()
+        return m
+
+    def test_shader_count_updates_every_event_and_log_is_summarised(self) -> None:
+        import json as _json
+        m = self._model()
+        m._on_line(_json.dumps({'ev': 'stage', 'k': 4, 'n': 6, 'name': 'iOS shaders'}))
+        m._on_line(_json.dumps({'ev': 'step', 'k': 4, 'name': 'iOS shaders', 'step': 'compiling'}))
+        for done in (563, 580, 601, 645, 707):
+            m._on_line(_json.dumps({'ev': 'progress', 'k': 4, 'name': 'iOS shaders',
+                                    'step': 'compiling', 'done': done, 'total': 11174,
+                                    'unit': 'shaders', 'note': '10,631 not cached',
+                                    'elapsed': 46.0}))
+            st = m.stages[0]
+            self.assertIn(f'{done:,} / 11,174 shaders', st.detail)
+            self.assertAlmostEqual(st.percent, done / 11174 * 100, places=3)
+        # every event reached the window, the log kept only a summary
+        self.assertGreaterEqual(m.emits, 7)
+        progress_logs = [x for x in m.logs if 'compiling:' in x]
+        self.assertEqual(len(progress_logs), 1)
+        m._on_line(_json.dumps({'ev': 'stage_end', 'k': 4, 'name': 'iOS shaders',
+                                'ok': True, 'summary': '11,174 shaders', 'elapsed': 600}))
+        self.assertEqual(m.stages[0].state, 'done')
+        self.assertEqual(m.stages[0].percent, 100.0)
+
+    def test_eta_is_smoothed_not_swinging(self) -> None:
+        from unittest import mock
+        m = self._model()
+        key = (4, 'compiling')
+        with mock.patch('nspb_qt.model.time.monotonic', side_effect=[0, 31, 62, 93, 124]):
+            self.assertIsNone(m._eta_smoothed(key, 563, 11174))
+            etas = [m._eta_smoothed(key, d, 11174) for d in (645, 707, 900, 950)]
+        # raw rates swing wildly; the smoothed ETA must not jump by 10x
+        for a, b in zip(etas, etas[1:]):
+            self.assertLess(max(a, b) / min(a, b), 3.0, etas)
+
+    def test_say_event_reaches_log_and_ipa_path(self) -> None:
+        import json as _json
+        m = self._model()
+        m._on_line(_json.dumps({'ev': 'say', 'msg': '[01:40:00] output IPA: /tmp/Game.ipa'}))
+        self.assertEqual(m.ipa_path, '/tmp/Game.ipa')
+        self.assertTrue(any('output IPA' in x for x in m.logs))
 
 
 if __name__ == '__main__':

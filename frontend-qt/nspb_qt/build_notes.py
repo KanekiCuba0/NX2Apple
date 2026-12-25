@@ -1,7 +1,7 @@
 """Build-script notes that the Qt window shows as popups. No Qt in here, so the tests run anywhere.
 
-The Mac app gets the same news as the `shaders_stale` event. The Qt window runs the build with `--progress lines`, which sends no
-events, so it reads the note that build_ipa_from_nsp.py prints after the event, in every progress mode.
+The Mac app gets the same news as the `shaders_stale` event. The Qt window runs the build with `--progress json`
+(real-time counts, like the Mac app) and reads the note build_ipa_from_nsp.py prints after the event as a say event.
 """
 from __future__ import annotations
 

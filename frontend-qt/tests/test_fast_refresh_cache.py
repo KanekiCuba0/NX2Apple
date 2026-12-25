@@ -699,8 +699,7 @@ class TestModelFastRefreshAndTrailer(unittest.TestCase):
         self.assertIn(str(seed_root), executed_cmd)
         self.assertIn('--progress', executed_cmd)
         prog_idx = executed_cmd.index('--progress')
-        self.assertEqual(executed_cmd[prog_idx + 1], 'lines')
-        self.assertNotIn('json', executed_cmd)
+        self.assertEqual(executed_cmd[prog_idx + 1], 'json')
         self.assertIn('--prefill-msl', executed_cmd)
         self.assertIn('/cand/b-old.img', executed_cmd)
 
@@ -736,7 +735,10 @@ class TestModelFastRefreshAndTrailer(unittest.TestCase):
             else:
                 lines = [
                     '{"ev": "stage", "k": 1, "n": 2, "name": "Translating shaders"}\n',
+                    '{"ev": "stage_end", "k": 1, "name": "Translating shaders", "ok": true, "summary": "4 shaders"}\n',
+                    '{"ev": "stage", "k": 2, "n": 2, "name": "Packaging IPA"}\n',
                     f'{{"ev": "say", "msg": "output IPA: {custom_ipa}"}}\n',
+                    '{"ev": "stage_end", "k": 2, "name": "Packaging IPA", "ok": true}\n',
                 ]
             proc = mock.MagicMock()
             proc.stdout = iter(lines)
@@ -772,7 +774,7 @@ class TestModelFastRefreshAndTrailer(unittest.TestCase):
             else:
                 lines = [
                     '{"ev": "stage", "k": 1, "n": 2, "name": "Translating shaders"}\n',
-                    '{"ev": "error", "msg": "fatal error: missing metallib for shader 0x1"}\n',
+                    '{"ev": "say", "msg": "fatal error: missing metallib for shader 0x1"}\n',
                 ]
             proc = mock.MagicMock()
             proc.stdout = iter(lines)
