@@ -1,0 +1,115 @@
+# Fork release pipeline: one click (Actions > Windows Release > Run workflow) or a v* tag
+# builds the Windows app and publishes a GitHub Release with the zip attached.
+# Unlike build-qt.yml this needs no macOS runner, so it works on a personal fork.
+name: Windows Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag to create (for example v1.5.5-darkglass.1)'
+        required: true
+        default: 'v1.5.5-darkglass.1'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Disable Git CRLF conversion
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PySide6 and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install PySide6-Essentials pyinstaller
+
+      - name: Download the venv wheels
+        run: "python -m pip download --only-binary=:all: lz4==4.4.5 capstone==5.0.9 unicorn==2.1.4 fonttools==4.68.0 zbic==1.0.1.post1 backports.zstd==1.8.0 nsz==5.0.0 -d frontend-qt/wheels"
+
+      - name: Build the engine tree
+        shell: bash
+        run: |
+          python tools/engine.py -q sync
+          python tools/engine.py tree --out engine-tree
+          du -sh engine-tree
+
+      - name: Build the app (PyInstaller, windowed)
+        working-directory: frontend-qt
+        shell: bash
+        run: |
+          mkdir -p shell_template
+          pyinstaller --noconfirm --clean --windowed \
+            --name "NX2Apple" \
+            --icon "nspb_qt/assets/app_icon.ico" \
+            --collect-submodules PySide6.QtCore \
+            --collect-submodules PySide6.QtGui \
+            --collect-submodules PySide6.QtWidgets \
+            --collect-submodules PySide6.QtSvg \
+            --collect-submodules nspb_qt \
+            --collect-data PySide6 \
+            --exclude-module PySide6.QtWebEngineCore \
+            --exclude-module PySide6.QtWebEngineWidgets \
+            --exclude-module PySide6.QtQml \
+            --exclude-module PySide6.QtQuick \
+            --exclude-module PySide6.QtMultimedia \
+            --exclude-module PySide6.QtCharts \
+            --exclude-module PySide6.Qt3DCore \
+            --exclude-module PySide6.QtBluetooth \
+            --exclude-module PySide6.QtSql \
+            --exclude-module PySide6.QtTest \
+            --exclude-module PySide6.QtPdf \
+            --add-data "../frontend/fonts/Manrope.ttf;fonts" \
+            --add-data "../frontend/fonts/Manrope-OFL.txt;fonts" \
+            --add-data "../frontend/l10n;l10n" \
+            --add-data "shell_template;shell_template" \
+            --add-data "nspb_qt;nspb_qt" \
+            --paths . \
+            run_gui.py
+
+      - name: Package the zip
+        shell: bash
+        run: |
+          cd frontend-qt/dist
+          cp -r ../wheels "NX2Apple/wheels"
+          python ../../tools/engine.py tree-manifest --out ../../engine-tree
+          cp -r ../../engine-tree "NX2Apple/engine"
+          powershell -Command "Compress-Archive -Path 'NX2Apple' -DestinationPath '../NX2Apple-windows-x64.zip'"
+          ls -lh ../NX2Apple-windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NX2Apple-windows-x64
+          path: frontend-qt/NX2Apple-windows-x64.zip
+          if-no-files-found: error
+
+      - name: Publish the GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="$INPUT_VERSION"
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "${{ github.sha }}" \
+              --title "NX2Apple $TAG (Windows Dark Glass)" \
+              --notes "Windows build of this fork: Dark Glass UI like macOS, sidebar, supported games, activity log, library filters and sort, settings categories. Download NX2Apple-windows-x64.zip, unzip and run NX2Apple.exe."
+          fi
+          gh release upload "$TAG" frontend-qt/NX2Apple-windows-x64.zip --clobber
+          echo "Release published: $TAG"
