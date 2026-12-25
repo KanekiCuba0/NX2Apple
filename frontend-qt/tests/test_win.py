@@ -2655,9 +2655,12 @@ class WindowsBuildFixesTest(unittest.TestCase):
                     return subprocess.CompletedProcess(cmd, 0, stdout=out + '\n', stderr='')
                 return real_subproc_run(cmd, *a, **kw)
 
+            seen_envs: list[dict] = []
+
             def fake_mod_run(cmd, log, env=None):
                 s_cmd = [str(c) for c in cmd]
                 seen_cmds.append(s_cmd)
+                seen_envs.append(dict(env or {}))
                 out_dir = Path(s_cmd[s_cmd.index('-o') + 1])
                 write_stub_exe(out_dir / 'nx_extract.exe', expected_sha)
 
@@ -2675,6 +2678,12 @@ class WindowsBuildFixesTest(unittest.TestCase):
                 self.assertEqual(len(seen_cmds), 1, 'second call must reuse the cached binary')
                 self.assertIn('-p:PublishAot=false', seen_cmds[0])
                 self.assertIn('--artifacts-path', seen_cmds[0])
+                # No reusable MSBuild nodes / Roslyn server left alive after the build:
+                # they trip the process-group watchdog ("still ran 5 s later") on a
+                # compile that actually succeeded.
+                self.assertIn('-nr:false', seen_cmds[0])
+                self.assertIn('-p:UseSharedCompilation=false', seen_cmds[0])
+                self.assertEqual(seen_envs[0].get('MSBUILDDISABLENODEREUSE'), '1')
 
                 # A stale/mismatched binary must be rejected by --source-sha verification.
                 write_stub_exe(first, '0000000000000000')
@@ -2693,9 +2702,12 @@ class WindowsBuildFixesTest(unittest.TestCase):
             mod_ast = ast.Module(body=[fn_node], type_ignores=[])
             publish_cmds: list[list[str]] = []
 
+            publish_envs: list[dict] = []
+
             def fake_publish(cmd, **kw):
                 s_cmd = [str(c) for c in cmd]
                 publish_cmds.append(s_cmd)
+                publish_envs.append(dict(kw.get('env') or {}))
                 out_dir = Path(s_cmd[s_cmd.index('-o') + 1])
                 (out_dir / 'dmsh_xlate.dll').write_bytes(b'DLL')
 
@@ -2718,6 +2730,9 @@ class WindowsBuildFixesTest(unittest.TestCase):
             self.assertTrue(Path(dll1).is_file())
             self.assertEqual(len(publish_cmds), 1)
             self.assertIn('-p:PublishAot=false', publish_cmds[0])
+            self.assertIn('-nr:false', publish_cmds[0])
+            self.assertIn('-p:UseSharedCompilation=false', publish_cmds[0])
+            self.assertEqual(publish_envs[0].get('MSBUILDDISABLENODEREUSE'), '1')
             self.assertIn('-p:SatelliteResourceLanguages=en', publish_cmds[0])
             self.assertIn('--artifacts-path', publish_cmds[0])
 
@@ -2727,6 +2742,64 @@ class WindowsBuildFixesTest(unittest.TestCase):
             publish_cmds.clear()
             self.assertEqual(_dmsh_xlate_dll(str(xlate_bin), 'dotnet', tc), str(bundled_dll))
             self.assertEqual(publish_cmds, [])
+
+    def test_dotnet_build_straggler_after_success_is_not_fatal_but_real_failure_is(self) -> None:
+        """MSBuild server outliving a good compile must not fail the build.
+
+        Regression: dotnet printed "Compilación correcta. 0 Errores" and exited 0, but a
+        reusable MSBuild node stayed alive, the watchdog stopped it 5 s later and the
+        step failed as [RED] "still ran". With the artifact produced that is a warning;
+        a non-zero exit, or a straggler with no artifact, still fails.
+        """
+        from nspb_qt.win import driver
+        repo = QT.parent / 'engine'
+        if not (repo / 'scripts/build_ipa_from_nsp.py').is_file():
+            self.skipTest('engine/ is missing')
+        mod = driver.load_upstream(repo)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src_repo = root / 'engine'
+            proj = src_repo / 'dm/tools/nx_extract'
+            proj.mkdir(parents=True)
+            (proj / 'nx_extract.csproj').write_text('<Project/>', encoding='utf-8')
+            (proj / 'Program.cs').write_text('// stub', encoding='utf-8')
+            expected_sha = mod.nx_extract_source_sha(src_repo)
+            tools_root = root / 'tools_cache'
+            mode = {'kind': 'straggler-ok'}
+
+            def fake_mod_run(cmd, log, env=None):
+                s_cmd = [str(c) for c in cmd]
+                out_dir = Path(s_cmd[s_cmd.index('-o') + 1])
+                if mode['kind'] != 'straggler-no-artifact':
+                    exe = out_dir / 'nx_extract.exe'
+                    exe.write_text(f'#!/bin/sh\necho {expected_sha}\n', encoding='utf-8')
+                    exe.chmod(0o755)
+                if mode['kind'].startswith('straggler'):
+                    raise mod.BuildError(
+                        'dotnet.exe exited, but a background process still ran 5 s later '
+                        f'and was stopped: what it writes may be incomplete (full output: {log})')
+                raise mod.BuildError(f'dotnet.exe exit code 1 (full output: {log})')
+
+            with mock.patch.object(driver, '_UPSTREAM_RUN', None), \
+                 mock.patch.object(tc, 'tools_dir', return_value=tools_root), \
+                 mock.patch.object(tc, 'dotnet_dir', return_value=Path('C:/dotnet')):
+                driver.patch(mod, src_repo)
+                with mock.patch.object(mod, 'run', side_effect=fake_mod_run):
+                    # Exit 0 + artifact + straggler: build stands.
+                    got = mod.find_nx_extract(src_repo, {})
+                    self.assertTrue(got.is_file())
+                    # Real failure: still fatal, even though a stale artifact exists
+                    # in the output folder of that attempt.
+                    shutil.rmtree(got.parent)
+                    mode['kind'] = 'exit-1'
+                    with self.assertRaises(mod.BuildError) as ctx:
+                        mod.find_nx_extract(src_repo, {})
+                    self.assertIn('exit code 1', str(ctx.exception))
+                    # Straggler but nothing was produced: still fatal.
+                    mode['kind'] = 'straggler-no-artifact'
+                    with self.assertRaises(mod.BuildError) as ctx:
+                        mod.find_nx_extract(src_repo, {})
+                    self.assertIn('still ran', str(ctx.exception))
 
     def test_dmsh_xlate_dll_passes_xlate_source_sha_tracks_ryujinx_and_falls_back_to_lock(self) -> None:
         import ast

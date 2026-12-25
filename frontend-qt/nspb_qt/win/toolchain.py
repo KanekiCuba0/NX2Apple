@@ -725,6 +725,30 @@ def dotnet_sdks(root: Path) -> list[str]:
     return sorted(out, key=lambda v: tuple(int(x) for x in v.split('.')), reverse=True)
 
 
+def dotnet_build_args() -> list[str]:
+    """MSBuild arguments that keep `dotnet build`/`publish` from leaving servers behind.
+
+    By default MSBuild keeps reusable worker nodes (and the Roslyn shared-compilation
+    server, VBCSCompiler) alive after the build so the next one starts faster. Inside
+    this app that is a bug, not a speedup: the build runs in a process group/job object
+    whose watchdog stops anything still alive a few seconds after the command exits and
+    fails the step ("dotnet.exe exited, but a background process still ran 5 s later"),
+    even when the compile itself succeeded with 0 errors. `-nr:false` turns node reuse
+    off and `UseSharedCompilation=false` keeps the compiler in-process, so dotnet exits
+    with nothing left running. Builds here are one-shot; nothing is lost.
+    """
+    return ['-nr:false', '-p:UseSharedCompilation=false']
+
+
+def dotnet_build_env(env=None) -> dict:
+    """`env` (or the process environment) plus MSBUILDDISABLENODEREUSE=1.
+
+    Belt and braces with dotnet_build_args(): the environment variable also covers any
+    nested MSBuild invocation the command line does not reach.
+    """
+    return {**(os.environ if env is None else env), 'MSBUILDDISABLENODEREUSE': '1'}
+
+
 def csc_tool_args() -> list[str]:
     """MSBuild arguments that run Roslyn as `dotnet csc.dll`, or [] when the SDK's own compiler works.
 

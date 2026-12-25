@@ -938,9 +938,14 @@ if os.name == 'nt' and not os.environ.get('NSPB_SHIM_OFF'):
                         '-p:PublishAot=false', '-p:SatelliteResourceLanguages=en']
             if xlate_sha:
                 pub_args.append(f'-p:XlateSourceSha={xlate_sha}')
-            pub_args.extend([*tc.csc_tool_args(),   # the SDK's csc.exe apphost cannot start on every Windows
+            # -nr:false + UseSharedCompilation=false: no reusable MSBuild nodes or Roslyn
+            # server left alive after publish (they hold the temp output and trip the
+            # process-group watchdog on the next step). See toolchain.dotnet_build_args.
+            pub_args.extend(['-nr:false', '-p:UseSharedCompilation=false',
+                             *tc.csc_tool_args(),   # the SDK's csc.exe apphost cannot start on every Windows
                              '--artifacts-path', art, '-o', td, '-v', 'quiet', '-nologo'])
-            _run(pub_args, check=True, **tc.no_window())
+            _run(pub_args, check=True,
+                 env={**os.environ, 'MSBUILDDISABLENODEREUSE': '1'}, **tc.no_window())
             shutil.rmtree(cache_dir, ignore_errors=True)
             try:
                 shutil.copytree(td, cache_dir)
