@@ -130,11 +130,16 @@ jobs:
           echo "launcher=$launcher" >> "$GITHUB_OUTPUT"
           echo "engine=$engine launcher=$launcher"
 
+  # The xcode-27 jobs below also carry a repository gate: in a fork (KanekiCuba0/NX2Apple) GitHub never acquires a hosted
+  # xcode-27 runner for the account, so each job sat queued and was cancelled after 15 minutes ('The job was not acquired by
+  # Runner of type hosted even after multiple attempts', runs 51717497279 and 51717497331 on 2026-12-25), failing every push
+  # and mailing about it. There they now report as skipped, which counts as passed. workflow_dispatch still tries, so the
+  # day GitHub grants the fork that runner a manual run proves it and the gate can go. The ubuntu jobs run everywhere.
   tool-tests:
     name: Tool tests
     runs-on: xcode-27
     needs: [stack, changes]
-    if: ${{ !cancelled() && (needs.stack.result != 'success' || needs.stack.outputs.is_tip == 'true') && (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true') }}
+    if: ${{ !cancelled() && (needs.stack.result != 'success' || needs.stack.outputs.is_tip == 'true') && (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true') && (github.repository == 'lnpandy/nx2apple' || github.event_name == 'workflow_dispatch') }}
     timeout-minutes: 25   # upstream 0b5fd60 has 260 test files here, a full run takes about 17 minutes
     defaults:
       run:
@@ -389,7 +394,7 @@ jobs:
     name: Build check (Mac host, gfx tests, iOS sources)
     runs-on: xcode-27
     needs: [stack, changes]
-    if: ${{ !cancelled() && (needs.stack.result != 'success' || needs.stack.outputs.is_tip == 'true') && (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true') }}
+    if: ${{ !cancelled() && (needs.stack.result != 'success' || needs.stack.outputs.is_tip == 'true') && (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true') && (github.repository == 'lnpandy/nx2apple' || github.event_name == 'workflow_dispatch') }}
     timeout-minutes: 60
     defaults:
       run:
@@ -450,7 +455,7 @@ jobs:
   launcher:
     name: Mac launcher (frontend, swift test)
     needs: [stack, changes]
-    if: ${{ !cancelled() && (needs.stack.result != 'success' || needs.stack.outputs.is_tip == 'true') && (needs.changes.result != 'success' || needs.changes.outputs.launcher == 'true') }}
+    if: ${{ !cancelled() && (needs.stack.result != 'success' || needs.stack.outputs.is_tip == 'true') && (needs.changes.result != 'success' || needs.changes.outputs.launcher == 'true') && (github.repository == 'lnpandy/nx2apple' || github.event_name == 'workflow_dispatch') }}
     runs-on: xcode-27
     # Pull requests build debug once and run ~1,700 XCTest cases (~21m). Pushes to main also run `swift build -c release` (~9m) first, which can exceed 30m.
     timeout-minutes: 45
@@ -529,7 +534,7 @@ jobs:
     name: Host tests, iOS shell package and unsigned iOS app
     runs-on: xcode-27
     needs: [stack, changes]
-    if: ${{ !cancelled() && (needs.stack.result != 'success' || needs.stack.outputs.is_tip == 'true') && (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true') }}
+    if: ${{ !cancelled() && (needs.stack.result != 'success' || needs.stack.outputs.is_tip == 'true') && (needs.changes.result != 'success' || needs.changes.outputs.engine == 'true') && (github.repository == 'lnpandy/nx2apple' || github.event_name == 'workflow_dispatch') }}
     timeout-minutes: 60
     defaults:
       run:

@@ -121,9 +121,13 @@ jobs:
           path: icon-cache
           key: app-icon-${{ hashFiles('frontend/AppIcon.icon/**') }}-xcode-27.2
 
+  # Repository gate on icon and build, as in tests.yml: a fork's account never acquires a hosted xcode-27 runner, so on a push
+  # to main icon queued for 15 minutes, was cancelled, and build was skipped (run 51717497331, 2026-12-25). In a fork a push or
+  # pull request now skips both and the run is green. A tag or a manual run still tries: a release must fail loudly rather
+  # than publish without the macOS app, and a manual run is how the fork proves the runner the day GitHub grants it.
   icon:
     needs: icon-cache
-    if: ${{ startsWith(github.ref, 'refs/tags/') || needs.icon-cache.outputs.hit != 'true' }}
+    if: ${{ (startsWith(github.ref, 'refs/tags/') || needs.icon-cache.outputs.hit != 'true') && (github.repository == 'lnpandy/nx2apple' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) }}
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -178,7 +182,7 @@ jobs:
     needs: [stack, icon-cache, icon, notes]
     # icon is skipped on a pull request with a cache hit, and that must not skip the build. icon-cache and icon are skipped with the stack
     # decision (not the tip, or no packaging change), so the build is skipped then too, and reports as skipped.
-    if: ${{ !cancelled() && (needs.stack.result != 'success' || (needs.stack.outputs.is_tip == 'true' && needs.stack.outputs.build == 'true')) && needs.icon-cache.result == 'success' && (needs.icon.result == 'success' || needs.icon.result == 'skipped') }}
+    if: ${{ !cancelled() && (needs.stack.result != 'success' || (needs.stack.outputs.is_tip == 'true' && needs.stack.outputs.build == 'true')) && needs.icon-cache.result == 'success' && (needs.icon.result == 'success' || needs.icon.result == 'skipped') && (github.repository == 'lnpandy/nx2apple' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) }}
     # The same runner and compiler as tests.yml: the app that is shipped is compiled by the Xcode that the tests ran with. On macos-latest (Xcode 26.6)
     # a closure that Xcode 27.2 accepts failed only here, in #467, after the tests had passed.
     runs-on: xcode-27
