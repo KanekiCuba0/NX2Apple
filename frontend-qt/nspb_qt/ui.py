@@ -24,6 +24,11 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
+    QInputDialog,
+    QSlider,
+    QStyle,
+    QSystemTrayIcon,
+    QWidgetAction,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -52,6 +57,7 @@ from . import inputs
 from . import library as lib
 from . import platform_util as pu
 from . import refresh_flow as rf
+from . import sheets as _sheets
 from . import seed_compression as sc
 from . import supported_games as sg
 from . import style
@@ -69,6 +75,8 @@ from .sheets import (
     FreeSpaceDialog,
     OnboardingDialog,
 )
+ConfirmDialog = getattr(_sheets, 'ConfirmDialog', None)
+
 from .widgets import (
     BuildIconReveal,
     BuildLogHighlighter,
@@ -215,7 +223,7 @@ class MainWindow(QMainWindow):
         )
         self.m.ask_file = self._ask_metal_archive
         self.m.ask_sdk_archive = self._ask_sdk_archive
-        self.setWindowTitle(f'NX2Apple v{APP_VERSION}')
+        self.setWindowTitle('NX2Apple')
         self.setWindowFlags(
             Qt.Window
             | Qt.FramelessWindowHint
@@ -225,8 +233,9 @@ class MainWindow(QMainWindow):
         icon_file = Path(__file__).resolve().parent / 'assets' / 'app_icon.png'
         if icon_file.is_file():
             self.setWindowIcon(QIcon(str(icon_file)))
-        self.resize(1080, 800)
-        self.setMinimumSize(820, 440)
+        self.setMinimumSize(900, 680)
+        self.resize(1280, 900)
+        self._restore_window_geometry()
         self.setAcceptDrops(True)
         style.ensure_app_theme()
         self.setStyleSheet(style.STYLESHEET)
@@ -234,6 +243,24 @@ class MainWindow(QMainWindow):
         self._current_page = 'library'
         self._last_main_page = 'library'
         self._failed = False
+        self._stopping = False
+        self._no_results = False
+        self._activity_done_text = ''
+        self._activity_done_ok = True
+        self._tray_icon: QSystemTrayIcon | None = None
+        self._deps_all_ready_prev: bool | None = None
+        # A specific language chosen in Settings persists across restarts
+        # ('system'/unset keeps the detected language the model started with).
+        _lang_choice = str(self.m.settings.value('languageChoice', '') or '')
+        if _lang_choice and _lang_choice != 'system':
+            _saved_lang = Lang.find(_lang_choice)
+            if _saved_lang is not None:
+                self.m.lang = _saved_lang
+        # Keys chosen in Settings > Tools persist across restarts.
+        if not self.m.keys_path:
+            _saved_keys = str(self.m.settings.value('keysPath', '') or '')
+            if _saved_keys and os.path.isfile(_saved_keys):
+                self.m.keys_path = _saved_keys
         self._library_filter = str(self.m.settings.value('desktopLibraryFilter', 'owned'))
         if self._library_filter not in ('owned', 'built', 'ios'):
             self._library_filter = 'owned'
@@ -371,6 +398,45 @@ class MainWindow(QMainWindow):
 
     # ================================================================ Top Bar & Window Controls
 
+    def _restore_window_geometry(self) -> None:
+        try:
+            geo = self.m.settings.value('windowGeometry', None)
+            if geo is not None and self.restoreGeometry(geo):
+                # Explicit size too: restoreGeometry clamps to the current
+                # screen, which would shrink the window on a smaller display.
+                try:
+                    saved_w = int(self.m.settings.value('windowWidth', 0) or 0)
+                    saved_h = int(self.m.settings.value('windowHeight', 0) or 0)
+                except (TypeError, ValueError):
+                    saved_w = saved_h = 0
+                self.resize(
+                    max(self.width(), saved_w, 900),
+                    max(self.height(), saved_h, 680),
+                )
+                return
+        except Exception:
+            pass
+        self.resize(1280, 900)
+
+    def _save_window_geometry(self) -> None:
+        try:
+            self.m.settings.setValue('windowGeometry', self.saveGeometry())
+            self.m.settings.setValue('windowWidth', self.width())
+            self.m.settings.setValue('windowHeight', self.height())
+            sync = getattr(self.m.settings, 'sync', None)
+            if callable(sync):
+                sync()
+        except Exception:
+            pass
+
+    def _compile_shortcut(self) -> None:
+        if self.m.running:
+            self._switch_page('builds')
+            return
+        self._switch_page('builds')
+        if self.m.can_build:
+            self._build_clicked()
+
     def _toggle_maximize_window(self) -> None:
         if self.isMaximized():
             self.showNormal()
@@ -390,6 +456,8 @@ class MainWindow(QMainWindow):
             (QKeySequence('Ctrl+R'), self._rescan_library),
             (QKeySequence('Ctrl+G'), self._open_supported_games),
             (QKeySequence('Ctrl+L'), self._open_activity_log),
+            (QKeySequence('Ctrl+Return'), self._compile_shortcut),
+            (QKeySequence('Ctrl+Q'), self.close),
             (QKeySequence(Qt.Key_Escape), self._handle_escape),
         ):
             sc = QShortcut(seq, self)
@@ -481,7 +549,7 @@ class MainWindow(QMainWindow):
         self.search_btn.setFixedSize(36, 36)
         self.search_btn.setIconSize(QSize(17, 17))
         self.search_btn.setIcon(render_svg_icon(svg_search(style.TEXT), 17))
-        self.search_btn.setToolTip(self.m.t('library.search'))
+        self.search_btn.setToolTip(f"{self.m.t('library.search')} (Ctrl+F)")
         self.search_btn.setAccessibleName(self.m.t('library.search'))
         self.search_btn.setCursor(Qt.PointingHandCursor)
         self.search_btn.clicked.connect(self._focus_search)
@@ -507,7 +575,8 @@ class MainWindow(QMainWindow):
             btn.setFixedSize(36, 36)
             btn.setIconSize(QSize(18, 18))
             btn.setIcon(render_svg_icon(icon(style.MUTED), 18))
-            btn.setToolTip(self.m.t(key))
+            _sc = {'supported.title': 'Ctrl+G', 'activity.button': 'Ctrl+L'}.get(key, '')
+            btn.setToolTip(f'{self.m.t(key)} ({_sc})' if _sc else self.m.t(key))
             btn.setAccessibleName(self.m.t(key))
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(handler)
@@ -519,7 +588,7 @@ class MainWindow(QMainWindow):
         self.settings_btn.setFixedSize(36, 36)
         self.settings_btn.setIconSize(QSize(18, 18))
         self.settings_btn.setIcon(render_svg_icon(svg_settings(style.MUTED), 18))
-        self.settings_btn.setToolTip(self.m.t('nav.settings'))
+        self.settings_btn.setToolTip(f"{self.m.t('nav.settings')} (Ctrl+,)")
         self.settings_btn.setAccessibleName(self.m.t('nav.settings'))
         self.settings_btn.setCursor(Qt.PointingHandCursor)
         self.settings_btn.clicked.connect(lambda: self._switch_page('settings'))
@@ -728,10 +797,6 @@ class MainWindow(QMainWindow):
             'font-size: 40pt; font-weight: 800; color: #ffffff; letter-spacing: -1px;'
         )
         hero_col.addWidget(self.lib_welcome_title)
-        self.lib_welcome_note = QLabel(self.m.t('library.welcomeNote'))
-        self.lib_welcome_note.setObjectName('pageNote')
-        self.lib_welcome_note.setWordWrap(True)
-        hero_col.addWidget(self.lib_welcome_note)
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(12)
@@ -756,17 +821,40 @@ class MainWindow(QMainWindow):
         coll_col.setContentsMargins(34, 14, 34, 20)
         coll_col.setSpacing(12)
         coll_lbl = QLabel(self.m.t('library.collection'))
+        self.empty_coll_lbl = coll_lbl
         coll_lbl.setStyleSheet('font-size: 15px; font-weight: 700; color: rgba(255,255,255,0.9);')
         coll_col.addWidget(coll_lbl)
         ghost_row = QHBoxLayout()
         ghost_row.setSpacing(16)
+        self.empty_placeholders: list[QFrame] = []
         for _i in range(5):
             ghost = QFrame()
+            ghost.setObjectName('emptyPlaceholder')
             ghost.setFixedSize(222, 125)
             ghost.setStyleSheet(
-                'background: rgba(255,255,255,0.05);'
-                'border: 1px solid rgba(255,255,255,0.05); border-radius: 12px;'
+                'QFrame#emptyPlaceholder { background: rgba(255,255,255,0.05);'
+                ' border: 1px solid rgba(255,255,255,0.05); border-radius: 5px; }'
             )
+            glay = QVBoxLayout(ghost)
+            glay.setContentsMargins(14, 14, 14, 14)
+            glay.addStretch(1)
+            capsule = QFrame()
+            capsule.setObjectName('emptyPlaceholderCapsule')
+            capsule.setFixedSize(96, 16)
+            capsule.setStyleSheet(
+                'QFrame#emptyPlaceholderCapsule { background: rgba(255,255,255,0.10);'
+                ' border: none; border-radius: 8px; }'
+            )
+            glay.addWidget(capsule, 0, Qt.AlignLeft)
+            capsule2 = QFrame()
+            capsule2.setObjectName('emptyPlaceholderCapsule')
+            capsule2.setFixedSize(58, 12)
+            capsule2.setStyleSheet(
+                'QFrame#emptyPlaceholderCapsule { background: rgba(255,255,255,0.07);'
+                ' border: none; border-radius: 6px; }'
+            )
+            glay.addWidget(capsule2, 0, Qt.AlignLeft)
+            self.empty_placeholders.append(ghost)
             ghost_row.addWidget(ghost)
         ghost_row.addStretch(1)
         coll_col.addLayout(ghost_row)
@@ -825,6 +913,7 @@ class MainWindow(QMainWindow):
         chead.addWidget(self.coll_batch_refresh_btn)
 
         self.rescan_lib_btn = QPushButton(self.m.t('library.rescan'))
+        self.rescan_lib_btn.setToolTip(f"{self.m.t('library.rescan')} (Ctrl+R)")
         self.rescan_lib_btn.setObjectName('ghost')
         self.rescan_lib_btn.clicked.connect(self._rescan_library)
         chead.addWidget(self.rescan_lib_btn)
@@ -956,13 +1045,61 @@ class MainWindow(QMainWindow):
         return sorted(games, key=lambda g: (self._library_build_tier(g, building_tid),
                                             -(g.last_built_at or 0)))
 
+    def _queue_status_for_game(self, game: lib.LibraryGame) -> str:
+        store = getattr(self.m, 'build_queue', None)
+        if store is None:
+            return ''
+        tid = game.title_id.upper()
+        for entry in store.entries:
+            if (entry.title_id or '').upper() == tid and entry.status in ('queued', 'building'):
+                return entry.status
+        return ''
+
+    def _can_add_game_to_queue(self, game: lib.LibraryGame) -> bool:
+        if self._queue_status_for_game(game):
+            return False
+        if self.m.running and self.m.build_key.upper() == game.title_id.upper():
+            return False
+        base = (game.inputs.get('base') or [''])[0]
+        if not base:
+            return False
+        store = getattr(self.m, 'build_queue', None)
+        queue_busy = bool(store is not None and (store.active or store.has_waiting or store.paused))
+        return bool(self.m.running or queue_busy)
+
+    def _enqueue_library_game(self, game: lib.LibraryGame) -> bool:
+        store = getattr(self.m, 'build_queue', None)
+        if store is None or self._queue_status_for_game(game):
+            return False
+        entry = bq.QueueEntry(
+            title_id=game.title_id,
+            name=game.name,
+            base_path=(game.inputs.get('base') or [''])[0],
+            update_path=(game.inputs.get('update') or [''])[0],
+            dlc_paths=list(game.inputs.get('dlc') or []),
+            keys_path=(game.inputs.get('keys') or [''])[0] or self.m.keys_path,
+            out_dir=game.output_dir or self.m.out_dir,
+            target=self.m.target,
+            ipa_kind=getattr(self.m, 'ipa_kind', 'shared'),
+            separate_romfs=bool(getattr(self.m, 'separate_romfs', False)),
+            upstream=getattr(self.m, 'build_upstream', 'nxnative'),
+            bc_on_cpu=bool(getattr(self.m, 'bc_on_cpu', False)),
+            auto_fetch_cheats=getattr(self.m, 'auto_fetch_cheats', None),
+        )
+        added = store.enqueue([entry]) > 0
+        if added:
+            self._refresh_queue_card()
+            self._refresh_library()
+        return added
+
     def _refresh_library(self) -> None:
         self._refresh_defender()
         self.lib_welcome_title.setText(self.m.t('library.empty.title'))
-        self.lib_welcome_note.setText(self.m.t('library.welcomeNote'))
         self.lib_first_build_btn.setText('+ ' + self.m.t('library.firstBuild'))
         self.lib_choose_folder_btn.setText(self.m.t('builds.empty.addBuilds'))
         self.coll_title_lbl.setText(self.m.t('library.collection'))
+        if hasattr(self, 'empty_coll_lbl'):
+            self.empty_coll_lbl.setText(self.m.t('library.collection'))
         self.coll_filter_seg.set_items(
             [('owned', self.m.t('filter.owned')), ('built', self.m.t('filter.built')),
              ('ios', self.m.t('library.section.mobile'))],
@@ -973,6 +1110,7 @@ class MainWindow(QMainWindow):
             selected=self._library_sort,
         )
         self.rescan_lib_btn.setText(self.m.t('library.rescan'))
+        self.rescan_lib_btn.setToolTip(f"{self.m.t('library.rescan')} (Ctrl+R)")
         self.scroll_left_btn.setToolTip(self.m.t('library.scrollBack'))
         self.scroll_left_btn.setAccessibleName(self.m.t('library.scrollBack'))
         self.scroll_right_btn.setToolTip(self.m.t('library.scrollForward'))
@@ -1007,7 +1145,26 @@ class MainWindow(QMainWindow):
             sel = filtered[0]
             self.m.library.select(sel.title_id)
 
-        if sel:
+        self._no_results = not filtered
+        if self._no_results:
+            self.hero.set_data(
+                title_id='',
+                title=self.m.t('library.noResults'),
+                subtitle=self._search_query,
+                status_text='',
+                status_color=style.NEUTRAL_DOT,
+                primary_label=self.m.t('library.clearSearch'),
+                primary_enabled=True,
+                manage_label='',
+                image_path=None,
+                is_switch2=False,
+                switch2_label=self.m.t('switch2.badge'),
+            )
+            for _w in (self.hero.manage_btn, self.hero.refresh_btn,
+                       self.hero.batch_refresh_btn, self.hero.refresh_note_lbl,
+                       self.hero.update_badge, self.hero.dot, self.hero.status_lbl):
+                _w.hide()
+        elif sel:
             is_sel_building = bool(self.m.running and self.m.build_key.upper() == sel.title_id.upper())
             if is_sel_building:
                 st_text = self.m.t('library.building')
@@ -1034,6 +1191,16 @@ class MainWindow(QMainWindow):
                 st_color = style.NEUTRAL_DOT
                 p_label = self.m.t('library.setUpBuild')
                 p_en = not self.m.running
+
+            queue_status = self._queue_status_for_game(sel)
+            if queue_status == 'queued' and not is_sel_building:
+                st_text = self.m.t('library.queued')
+                st_color = style.AMBER
+                p_label = self.m.t('library.queued')
+                p_en = True
+            elif self._can_add_game_to_queue(sel):
+                p_label = self.m.t('queue.add')
+                p_en = True
 
             sub_parts = [sel.title_id]
             if sel.has_app:
@@ -1070,6 +1237,9 @@ class MainWindow(QMainWindow):
                 refresh_enabled=ref_en,
                 batch_refresh_enabled=True,
             )
+            self.hero.manage_btn.show()
+            self.hero.dot.show()
+            self.hero.status_lbl.show()
 
         self._update_coll_batch_refresh_btn()
         self._schedule_refresh_assessments()
@@ -1086,7 +1256,9 @@ class MainWindow(QMainWindow):
         selected_card: GameCardWidget | None = None
         if not filtered:
             no_lbl = QLabel(self.m.t('library.noResults'))
-            no_lbl.setObjectName('muted')
+            no_lbl.setObjectName('noResultsTitle')
+            no_lbl.setStyleSheet('font-size: 20px; font-weight: 800; color: #ffffff;')
+            self.no_results_lbl = no_lbl
             self.coll_strip_layout.addWidget(no_lbl)
         else:
             for g in filtered:
@@ -1101,10 +1273,19 @@ class MainWindow(QMainWindow):
                     dot_color=dot_c,
                     is_switch2=g.is_switch2(self.m.engine_path),
                     switch2_label=self.m.t('switch2.badge'),
+                    built=g.has_any_build,
+                    building=self._queue_status_for_game(g) == 'building' or (bool(getattr(self.m, 'running', False)) and (self.m.build_key or '').upper() == g.title_id.upper()),
+                    queued=self._queue_status_for_game(g) == 'queued',
+                    has_ios=g.has_ios_app,
+                    missing=not (g.inputs.get('base') or []),
                 )
                 if is_sel:
                     selected_card = card
                 card.clicked.connect(self._on_card_selected)
+                card.setContextMenuPolicy(Qt.CustomContextMenu)
+                card.customContextMenuRequested.connect(
+                    lambda pos, gg=g, cc=card: self._show_card_context_menu(gg, cc.mapToGlobal(pos))
+                )
                 card.doubleClicked.connect(self._on_card_double_clicked)
                 card.navigateRequested.connect(self._on_card_keyboard_nav)
                 self.coll_strip_layout.addWidget(card)
@@ -1159,8 +1340,19 @@ class MainWindow(QMainWindow):
             self._switch_page('builds')
 
     def _on_hero_primary(self) -> None:
+        if getattr(self, '_no_results', False):
+            self.search_input.clear()
+            self._search_query = ''
+            self._refresh_library()
+            return
         g = self.m.library.selected
         if not g:
+            return
+        if self._queue_status_for_game(g) == 'queued':
+            self._switch_page('builds')
+            return
+        if self._can_add_game_to_queue(g):
+            self._enqueue_library_game(g)
             return
         if self.m.running and self.m.build_key.upper() == g.title_id.upper():
             self._switch_page('builds')
@@ -1304,6 +1496,9 @@ class MainWindow(QMainWindow):
                     return
                 try:
                     self._assessments = computed
+                    if getattr(self, '_no_results', False):
+                        self._update_coll_batch_refresh_btn()
+                        return
                     sel = self.m.library.selected
                     if sel is not None:
                         is_bld = bool(self.m.running and self.m.build_key.upper() == sel.title_id.upper())
@@ -1500,7 +1695,18 @@ class MainWindow(QMainWindow):
     def _on_refresh_queue_changed(self) -> None:
         self._refresh_activity_bar()
 
+    def _stop_current_build(self) -> None:
+        """Stop cancels ONLY the running build; queued builds stay queued and
+        the queue's own Cancel/Stop controls remain the way to clear it."""
+        if not self.m.running or getattr(self, '_stopping', False):
+            return
+        self._stopping = True
+        self._refresh_build_header()
+        self._refresh_activity_bar()
+        self.m.cancel_build()
+
     def _cancel_active_and_queued_builds(self) -> None:
+        # Explicit cancel-everything helper; NOT wired to any Stop button.
         self.refresh_queue.cancel_all()
         bq_store = getattr(self.m, 'build_queue', None)
         if bq_store is not None and (
@@ -1510,57 +1716,195 @@ class MainWindow(QMainWindow):
         if self.m.running:
             self.m.cancel_build()
 
-    def _show_manage_menu(self, anchor: QWidget) -> None:
-        g = self.m.library.selected
-        if not g:
+    def _menu_icon(self, svg_fn, color: str = style.MUTED):
+        try:
+            return render_svg_icon(svg_fn(color), 16)
+        except Exception:
+            return QIcon()
+
+    def _add_menu_action(self, menu: QMenu, text: str, icon, handler, *, destructive: bool = False):
+        if not destructive:
+            act = menu.addAction(icon, text)
+            act.triggered.connect(lambda _checked=False: handler())
+            return act
+        # QAction text has no per-item colour; a flat red row keeps destructive
+        # actions visibly red in both Manage and the card context menu.
+        wa = QWidgetAction(menu)
+        btn = QPushButton(text)
+        btn.setIcon(icon)
+        btn.setCursor(Qt.PointingHandCursor)
+        btn.setStyleSheet(
+            f'QPushButton {{ color: {style.DANGER}; background: transparent; border: none;'
+            ' text-align: left; padding: 6px 28px 6px 12px; font-size: 13px; }'
+            'QPushButton:hover { background: rgba(255,107,102,0.14); border-radius: 6px; }'
+        )
+        btn.clicked.connect(lambda: (menu.close(), handler()))
+        wa.setDefaultWidget(btn)
+        menu.addAction(wa)
+        return wa
+
+    def _primary_label_for_game(self, g: lib.LibraryGame) -> str:
+        if self.m.running and self.m.build_key.upper() == g.title_id.upper():
+            return self.m.t('library.viewBuild')
+        if self._queue_status_for_game(g) == 'queued':
+            return self.m.t('library.queued')
+        if self._can_add_game_to_queue(g):
+            return self.m.t('queue.add')
+        if g.has_app:
+            return self.m.t('library.play' if not pu.IS_WIN else 'install.reveal')
+        if g.is_ready_for_ios:
+            return self.m.t('install.reveal')
+        return self.m.t('library.setUpBuild')
+
+    def _run_primary_for_game(self, g: lib.LibraryGame) -> None:
+        self.m.library.select(g.title_id)
+        self._refresh_library()
+        self._on_hero_primary()
+
+    def _show_game_log(self, g: lib.LibraryGame) -> None:
+        self.m.library.select(g.title_id)
+        self._open_activity_log()
+
+    def _rename_game_dialog(self, g: lib.LibraryGame) -> None:
+        original = str(g._extra.get('originalName') or g.name)
+        current = str(g._extra.get('customName') or '')
+        dlg = QDialog(self)
+        dlg.setWindowTitle(self.m.t('rename.title'))
+        dlg.setMinimumWidth(380)
+        col = QVBoxLayout(dlg)
+        col.setContentsMargins(20, 18, 20, 18)
+        col.setSpacing(10)
+        title = QLabel(self.m.t('rename.title'))
+        title.setStyleSheet('font-size: 16px; font-weight: 700;')
+        col.addWidget(title)
+        note = QLabel(self.m.t('rename.note'))
+        note.setObjectName('muted')
+        note.setWordWrap(True)
+        col.addWidget(note)
+        edit = QLineEdit(current)
+        edit.setPlaceholderText(original or self.m.t('rename.placeholder'))
+        edit.selectAll()
+        col.addWidget(edit)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        cancel_btn = QPushButton(self.m.t('controls.cancel'))
+        cancel_btn.clicked.connect(dlg.reject)
+        row.addWidget(cancel_btn)
+        save_btn = QPushButton(self.m.t('rename.save'))
+        save_btn.setObjectName('primary')
+        save_btn.clicked.connect(dlg.accept)
+        row.addWidget(save_btn)
+        col.addLayout(row)
+        edit.returnPressed.connect(dlg.accept)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
             return
+        new_name = edit.text().strip()
+        if not g._extra.get('originalName'):
+            g._extra['originalName'] = original
+        if new_name:
+            g._extra['customName'] = new_name
+            g.name = new_name
+        else:
+            g._extra.pop('customName', None)
+            g.name = original
+        # _extra round-trips through library.json (LibraryGame.to_dict), so the
+        # custom name persists without touching library.py.
+        self.m.library.save()
+        self._refresh_library()
+
+    def _build_game_menu(self, g: lib.LibraryGame, *, card_context: bool = False) -> QMenu:
         menu = QMenu(self)
-
-        act_build = menu.addAction(self.m.t('library.buildAgain') if g.has_any_build else self.m.t('build.startGame'))
-        act_build.triggered.connect(lambda: (self.m.load_game_from_library(g), self._switch_page('builds')))
-
-        act_cheats = menu.addAction(self.m.t('cheats.menu'))
-        act_cheats.triggered.connect(lambda: self._open_library_cheats(g))
-
-        act_amiibo = menu.addAction(self.m.t('amiibo.menuButton'))
-        act_amiibo.triggered.connect(lambda: self._open_library_amiibo(g))
-
-        act_art = menu.addAction(self.m.t('library.changeArtwork'))
-        act_art.triggered.connect(lambda: self._pick_custom_artwork(g))
-
+        add = self._add_menu_action
+        if card_context:
+            add(menu, self._primary_label_for_game(g),
+                self._menu_icon(svg_gamepad, style.ACCENT),
+                lambda: self._run_primary_for_game(g))
+        if not card_context or g.has_any_build:
+            add(menu, self.m.t('library.buildAgain') if g.has_any_build else self.m.t('build.startGame'),
+                self._menu_icon(svg_activity),
+                lambda: (self.m.load_game_from_library(g), self._switch_page('builds')))
+        if not card_context:
+            add(menu, self.m.t('cheats.menu'), self._menu_icon(svg_list),
+                lambda: self._open_library_cheats(g))
+            add(menu, self.m.t('amiibo.menuButton'), self._menu_icon(svg_gamepad),
+                lambda: self._open_library_amiibo(g))
+        add(menu, self.m.t('library.changeArtwork'), self._menu_icon(svg_search),
+            lambda: self._pick_custom_artwork(g))
         if self.m.artwork.has_custom(g.title_id):
-            act_reset_art = menu.addAction(self.m.t('library.resetArtwork'))
-            act_reset_art.triggered.connect(lambda: (self.m.artwork.clear_custom(g.title_id), self._refresh_library()))
-
+            add(menu, self.m.t('library.resetArtwork'), self._menu_icon(svg_search),
+                lambda: (self.m.artwork.clear_custom(g.title_id), self._refresh_library()))
         target_reveal = g.primary_reveal_path or ((g.inputs.get('base') or [''])[0])
         if target_reveal and os.path.exists(target_reveal):
-            act_reveal = menu.addAction(self.m.t('install.reveal'))
-            act_reveal.triggered.connect(lambda: pu.reveal(target_reveal))
+            add(menu, self.m.t('install.reveal'), self._menu_icon(svg_list),
+                lambda: pu.reveal(target_reveal))
+        if not card_context:
+            add(menu, self.m.t('library.rename'), self._menu_icon(svg_settings),
+                lambda: self._rename_game_dialog(g))
+            add(menu, self.m.t('free.menu'), self._menu_icon(svg_list),
+                lambda: FreeSpaceDialog(self.m, g, self).exec())
+        add(menu, self.m.t('library.showLog'), self._menu_icon(svg_activity),
+            lambda: self._show_game_log(g))
+        if not card_context:
+            menu.addSeparator()
+            add(menu, self.m.t('library.remove'),
+                self._menu_icon(svg_win_close, style.DANGER),
+                lambda: self._confirm_remove_from_library(g), destructive=True)
+            add(menu, self.m.t('delete.menu'),
+                self._menu_icon(svg_win_close, style.DANGER),
+                lambda: self._delete_game_dialog(g), destructive=True)
+        return menu
 
-        act_free = menu.addAction(self.m.t('free.menu'))
-        act_free.triggered.connect(lambda: FreeSpaceDialog(self.m, g, self).exec())
+    def _show_card_context_menu(self, g: lib.LibraryGame, global_pos) -> None:
+        self.m.library.select(g.title_id)
+        self._build_game_menu(g, card_context=True).exec(global_pos)
 
-        menu.addSeparator()
+    def _show_manage_menu(self, anchor: QWidget) -> None:
+        g = self.m.library.selected
+        if not g or getattr(self, '_no_results', False):
+            return
+        self._build_game_menu(g).exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
 
-        act_remove = menu.addAction(self.m.t('library.remove'))
-        act_remove.triggered.connect(lambda: self._confirm_remove_from_library(g))
-
-        act_delete = menu.addAction(self.m.t('delete.menu'))
-        act_delete.triggered.connect(lambda: self._delete_game_dialog(g))
-
-        menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
-
-    def _confirm_remove_from_library(self, game: lib.LibraryGame) -> None:
+    def _confirm_action(self, title: str, text: str, note: str, confirm_text: str) -> bool:
+        """ConfirmDialog from sheets.py when it exists, QMessageBox otherwise."""
+        if ConfirmDialog is not None:
+            try:
+                dlg = ConfirmDialog(
+                    self.m, title, text, note=note,
+                    confirm_text=confirm_text, destructive=True, parent=self,
+                )
+            except TypeError:
+                try:
+                    dlg = ConfirmDialog(
+                        self, title=title, text=text, note=note,
+                        confirm_text=confirm_text, destructive=True,
+                    )
+                except TypeError:
+                    dlg = None
+            if dlg is not None:
+                result = dlg.exec()
+                confirmed = getattr(dlg, 'confirmed', None)
+                if confirmed is not None:
+                    return bool(confirmed)
+                return result == QDialog.DialogCode.Accepted
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle(self.m.t('library.remove'))
-        box.setText(self.m.t('library.removeQuestion'))
-        box.setInformativeText(self.m.t('library.removeNote'))
-        remove_btn = box.addButton(self.m.t('library.remove'), QMessageBox.ButtonRole.DestructiveRole)
+        box.setWindowTitle(title)
+        box.setText(text)
+        if note:
+            box.setInformativeText(note)
+        confirm_btn = box.addButton(confirm_text, QMessageBox.ButtonRole.DestructiveRole)
         cancel_btn = box.addButton(self.m.t('fail.confirm.cancel'), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(cancel_btn)
         box.exec()
-        if box.clickedButton() is remove_btn:
+        return box.clickedButton() is confirm_btn
+
+    def _confirm_remove_from_library(self, game: lib.LibraryGame) -> None:
+        if self._confirm_action(
+            self.m.t('library.remove'),
+            self.m.t('library.removeQuestion'),
+            self.m.t('library.removeNote'),
+            self.m.t('library.remove'),
+        ):
             self.m.library.remove(game.title_id)
             self._refresh_library()
 
@@ -2979,7 +3323,7 @@ class MainWindow(QMainWindow):
         self.build_stop_btn = QPushButton(self.m.t('build.stop'))
         self.build_stop_btn.setObjectName('danger')
         self.build_stop_btn.setCursor(Qt.PointingHandCursor)
-        self.build_stop_btn.clicked.connect(self._cancel_active_and_queued_builds)
+        self.build_stop_btn.clicked.connect(self._stop_current_build)
         row.addWidget(self.build_stop_btn, 0, Qt.AlignVCenter)
         wrap.hide()
         return wrap
@@ -3118,7 +3462,9 @@ class MainWindow(QMainWindow):
             line = ''
         self.build_status_line.setText(line)
         self.build_status_line.setVisible(bool(line))
-        self.build_stop_btn.setText(t('build.stop'))
+        stopping = bool(getattr(self, '_stopping', False) and self.m.running)
+        self.build_stop_btn.setText(t('library.stopping') if stopping else t('build.stop'))
+        self.build_stop_btn.setEnabled(not stopping)
         self.build_stop_btn.setVisible(self.m.running)
         # icon: colour reveals with overall progress while building (Mac)
         overall, _segs = self._overall_progress()
@@ -3428,6 +3774,7 @@ class MainWindow(QMainWindow):
         rl_lay.addLayout(lcol, 1)
 
         self.settings_rescan_btn = QPushButton(self.m.t('library.rescan'))
+        self.settings_rescan_btn.setToolTip(f"{self.m.t('library.rescan')} (Ctrl+R)")
         self.settings_rescan_btn.clicked.connect(self._rescan_library)
         rl_lay.addWidget(self.settings_rescan_btn)
 
@@ -3438,22 +3785,20 @@ class MainWindow(QMainWindow):
         self.settings_lib_group.add_row(r_lib)
         scol.addWidget(self.settings_lib_group)
 
-        # 2. Build Tools Card (section.tools: Repo + Deps + Diagnostics)
+        # 2. Keys Card (Tools: prod.keys path + choose)
+        self.keys_group = self._build_keys_card()
+        scol.addWidget(self.keys_group)
+
+        # 3. Build Tools Card (section.tools: Repo + Deps + Diagnostics + setup assistant)
         self.tools_group = self._build_tools_card()
         scol.addWidget(self.tools_group)
 
-        # 3. App Card (section.app: 13-Language Dropdown + Notify + Setup Wizard + Version)
+        # 4. App Card (section.app: Language + Notify + Version)
         self.app_group = self._build_app_card()
         scol.addWidget(self.app_group)
 
-        # Controls category: per-game launch/control options live on each game in
-        # Windows (Manage menu + build target card), like the Mac per-game options.
-        self.controls_group = CardGroup(title=self.m.t('settings.cat.controls'))
-        crow = QLabel(self.m.t('settings.note'))
-        crow.setObjectName('muted')
-        crow.setWordWrap(True)
-        crow.setContentsMargins(18, 13, 18, 13)
-        self.controls_group.add_row(crow)
+        # 5. Controls Card (deadzone sliders + toggles, persisted in settings)
+        self.controls_group = self._build_controls_card()
         scol.addWidget(self.controls_group)
 
         scol.addStretch(1)
@@ -3466,17 +3811,212 @@ class MainWindow(QMainWindow):
             self.settings_cat_seg.set_selected(category)
         self._apply_settings_category()
 
+    def _settings_category_note(self, cat: str) -> str:
+        key = f'settings.note.{cat}'
+        text = self.m.t(key)
+        return text if text and text != key else self.m.t('settings.note')
+
     def _apply_settings_category(self) -> None:
         cat = getattr(self, '_settings_category', 'general')
         groups = {
-            'general': getattr(self, 'app_group', None),
-            'library': getattr(self, 'settings_lib_group', None),
-            'controls': getattr(self, 'controls_group', None),
-            'tools': getattr(self, 'tools_group', None),
+            'general': (getattr(self, 'app_group', None),),
+            'library': (getattr(self, 'settings_lib_group', None),),
+            'controls': (getattr(self, 'controls_group', None),),
+            'tools': (getattr(self, 'keys_group', None), getattr(self, 'tools_group', None)),
         }
-        for name, grp in groups.items():
-            if grp is not None:
-                grp.setVisible(name == cat)
+        for name, grps in groups.items():
+            for grp in grps:
+                if grp is not None:
+                    grp.setVisible(name == cat)
+        if hasattr(self, 'settings_heading'):
+            self.settings_heading.set_text(
+                self.m.t('settings.heading'), self._settings_category_note(cat)
+            )
+
+    def _build_keys_card(self) -> CardGroup:
+        grp = CardGroup(title=self.m.t('section.keys'))
+        row_w = QWidget()
+        lay = QHBoxLayout(row_w)
+        lay.setContentsMargins(18, 13, 18, 13)
+        lay.setSpacing(12)
+        self.keys_dot = _dot(style.GREEN if self.m.keys_path else style.NEUTRAL_DOT)
+        dot_wrap = QVBoxLayout()
+        dot_wrap.setContentsMargins(0, 6, 0, 0)
+        dot_wrap.addWidget(self.keys_dot)
+        dot_wrap.addStretch(1)
+        lay.addLayout(dot_wrap)
+        col = QVBoxLayout()
+        col.setSpacing(2)
+        self.keys_title_lbl = QLabel(self.m.t('files.keys'))
+        self.keys_title_lbl.setObjectName('rowTitle')
+        col.addWidget(self.keys_title_lbl)
+        self.keys_path_lbl = QLabel(self.m.keys_path or self.m.t('keys.unset'))
+        self.keys_path_lbl.setObjectName('mono')
+        self.keys_path_lbl.setWordWrap(True)
+        col.addWidget(self.keys_path_lbl)
+        self.keys_hint_lbl = QLabel(self.m.t('keys.settingsHint'))
+        self.keys_hint_lbl.setObjectName('muted')
+        self.keys_hint_lbl.setWordWrap(True)
+        col.addWidget(self.keys_hint_lbl)
+        lay.addLayout(col, 1)
+        self.keys_clear_btn = QPushButton(self.m.t('keys.remove'))
+        self.keys_clear_btn.setObjectName('ghost')
+        self.keys_clear_btn.clicked.connect(self._clear_keys_file)
+        lay.addWidget(self.keys_clear_btn)
+        self.keys_choose_btn = QPushButton(
+            self.m.t('data.change') if self.m.keys_path else self.m.t('data.choose')
+        )
+        self.keys_choose_btn.setMinimumWidth(148)
+        self.keys_choose_btn.clicked.connect(self._pick_keys_file)
+        lay.addWidget(self.keys_choose_btn)
+        grp.add_row(row_w)
+        return grp
+
+    def _refresh_keys_card(self) -> None:
+        if not hasattr(self, 'keys_path_lbl'):
+            return
+        self.keys_group.set_title(self.m.t('section.keys'))
+        self.keys_title_lbl.setText(self.m.t('files.keys'))
+        self.keys_path_lbl.setText(self.m.keys_path or self.m.t('keys.unset'))
+        self.keys_hint_lbl.setText(self.m.t('keys.settingsHint'))
+        self.keys_clear_btn.setText(self.m.t('keys.remove'))
+        self.keys_clear_btn.setVisible(bool(self.m.keys_path))
+        self.keys_choose_btn.setText(
+            self.m.t('data.change') if self.m.keys_path else self.m.t('data.choose')
+        )
+        _set_dot(self.keys_dot, style.GREEN if self.m.keys_path else style.NEUTRAL_DOT)
+
+    def _pick_keys_file(self) -> None:
+        start = str(Path(self.m.keys_path).parent) if self.m.keys_path else str(Path.home())
+        f, _ = QFileDialog.getOpenFileName(
+            self, self.m.t('files.keys'), start, 'Keys (*.keys);;All files (*)'
+        )
+        if f:
+            self.m.keys_path = f
+            self.m.settings.setValue('keysPath', f)
+            self._refresh_keys_card()
+            self._refresh_inputs()
+            self._refresh_running()
+
+    def _clear_keys_file(self) -> None:
+        self.m.keys_path = ''
+        self.m.settings.setValue('keysPath', '')
+        self._refresh_keys_card()
+        self._refresh_inputs()
+        self._refresh_running()
+
+    def _build_controls_card(self) -> CardGroup:
+        grp = CardGroup(title=self.m.t('settings.cat.controls'))
+        # Category note row
+        self.controls_note_lbl = QLabel(self.m.t('controls.globalNote'))
+        self.controls_note_lbl.setObjectName('muted')
+        self.controls_note_lbl.setWordWrap(True)
+        self.controls_note_lbl.setContentsMargins(18, 13, 18, 13)
+        grp.add_row(self.controls_note_lbl)
+        grp.add_divider()
+        # Use custom deadzones toggle
+        r_custom = QWidget()
+        rc = QHBoxLayout(r_custom)
+        rc.setContentsMargins(18, 12, 18, 12)
+        ccol = QVBoxLayout()
+        ccol.setSpacing(2)
+        self.deadzone_custom_title = QLabel(self.m.t('sticks.custom'))
+        self.deadzone_custom_title.setObjectName('rowTitle')
+        ccol.addWidget(self.deadzone_custom_title)
+        custom_on = bool(self.m.settings_value('stickDeadzoneCustom', False))
+        self.deadzone_custom_note = QLabel(
+            self.m.t('sticks.customOn' if custom_on else 'sticks.customOff')
+        )
+        self.deadzone_custom_note.setObjectName('muted')
+        self.deadzone_custom_note.setWordWrap(True)
+        ccol.addWidget(self.deadzone_custom_note)
+        rc.addLayout(ccol, 1)
+        self.deadzone_custom_switch = LauncherSwitch(custom_on)
+        self.deadzone_custom_switch.toggled.connect(self._on_deadzone_custom_toggled)
+        rc.addWidget(self.deadzone_custom_switch)
+        grp.add_row(r_custom)
+        grp.add_divider()
+        # Left / right deadzone sliders (0-50%, persisted)
+        self.deadzone_sliders: dict[str, QSlider] = {}
+        self.deadzone_value_lbls: dict[str, QLabel] = {}
+        self.deadzone_title_lbls: dict[str, QLabel] = {}
+        for side, title_key, setting_key in (
+            ('left', 'ios.ui.deadzoneLeft', 'deadzoneLeft'),
+            ('right', 'ios.ui.deadzoneRight', 'deadzoneRight'),
+        ):
+            row_w = QWidget()
+            lay = QHBoxLayout(row_w)
+            lay.setContentsMargins(18, 12, 18, 12)
+            lay.setSpacing(12)
+            title = QLabel(self.m.t(title_key))
+            title.setObjectName('rowTitle')
+            title.setMinimumWidth(190)
+            lay.addWidget(title)
+            self.deadzone_title_lbls[side] = title
+            try:
+                value = int(self.m.settings.value(setting_key, 10))
+            except (TypeError, ValueError):
+                value = 10
+            value = max(0, min(50, value))
+            slider = QSlider(Qt.Horizontal)
+            slider.setRange(0, 50)
+            slider.setValue(value)
+            slider.setEnabled(custom_on)
+            slider.setAccessibleName(self.m.t(title_key))
+            slider.valueChanged.connect(
+                lambda v, k=setting_key, sd=side: self._on_deadzone_changed(k, sd, v)
+            )
+            lay.addWidget(slider, 1)
+            val_lbl = QLabel(f'{value}%')
+            val_lbl.setMinimumWidth(44)
+            val_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            lay.addWidget(val_lbl)
+            self.deadzone_sliders[side] = slider
+            self.deadzone_value_lbls[side] = val_lbl
+            grp.add_row(row_w)
+            grp.add_divider()
+        # Rumble toggle
+        r_rumble = QWidget()
+        rr = QHBoxLayout(r_rumble)
+        rr.setContentsMargins(18, 12, 18, 12)
+        self.rumble_title_lbl = QLabel(self.m.t('console.rumble'))
+        self.rumble_title_lbl.setObjectName('rowTitle')
+        rr.addWidget(self.rumble_title_lbl, 1)
+        self.rumble_switch = LauncherSwitch(bool(self.m.settings_value('gameRumble', True)))
+        self.rumble_switch.toggled.connect(lambda v: self.m.settings_set('gameRumble', v))
+        rr.addWidget(self.rumble_switch)
+        grp.add_row(r_rumble)
+        return grp
+
+    def _on_deadzone_custom_toggled(self, checked: bool) -> None:
+        self.m.settings_set('stickDeadzoneCustom', checked)
+        self.deadzone_custom_note.setText(
+            self.m.t('sticks.customOn' if checked else 'sticks.customOff')
+        )
+        for slider in getattr(self, 'deadzone_sliders', {}).values():
+            slider.setEnabled(checked)
+
+    def _on_deadzone_changed(self, setting_key: str, side: str, value: int) -> None:
+        value = max(0, min(50, int(value)))
+        self.m.settings.setValue(setting_key, value)
+        lbl = getattr(self, 'deadzone_value_lbls', {}).get(side)
+        if lbl is not None:
+            lbl.setText(f'{value}%')
+
+    def _refresh_controls_card(self) -> None:
+        if not hasattr(self, 'controls_group'):
+            return
+        self.controls_group.set_title(self.m.t('settings.cat.controls'))
+        self.controls_note_lbl.setText(self.m.t('controls.globalNote'))
+        self.deadzone_custom_title.setText(self.m.t('sticks.custom'))
+        custom_on = bool(self.m.settings_value('stickDeadzoneCustom', False))
+        self.deadzone_custom_note.setText(
+            self.m.t('sticks.customOn' if custom_on else 'sticks.customOff')
+        )
+        for side, title_key in (('left', 'ios.ui.deadzoneLeft'), ('right', 'ios.ui.deadzoneRight')):
+            self.deadzone_title_lbls[side].setText(self.m.t(title_key))
+            self.deadzone_sliders[side].setAccessibleName(self.m.t(title_key))
+        self.rumble_title_lbl.setText(self.m.t('console.rumble'))
 
     def _build_tools_card(self) -> CardGroup:
         grp = CardGroup(title=self.m.t('section.tools'))
@@ -3709,6 +4249,27 @@ class MainWindow(QMainWindow):
         self.diag_btn.clicked.connect(self._copy_diagnostics)
         rd_lay.addWidget(self.diag_btn)
         grp.add_row(r_diag)
+        grp.add_divider()
+
+        # Row 4: Run setup again (assistant lives in Tools, not General)
+        r_setup = QWidget()
+        rs_lay = QHBoxLayout(r_setup)
+        rs_lay.setContentsMargins(18, 12, 18, 12)
+        setup_col = QVBoxLayout()
+        setup_col.setSpacing(2)
+        self.setup_row_title = QLabel(self.m.t('settings.setup'))
+        self.setup_row_title.setObjectName('rowTitle')
+        self.setup_row_note = QLabel(self.m.t('settings.setupNote'))
+        self.setup_row_note.setObjectName('muted')
+        self.setup_row_note.setWordWrap(True)
+        setup_col.addWidget(self.setup_row_title)
+        setup_col.addWidget(self.setup_row_note)
+        rs_lay.addLayout(setup_col, 1)
+        self.run_onboarding_btn = QPushButton(self.m.t('settings.setupBtn'))
+        self.run_onboarding_btn.setMinimumWidth(148)
+        self.run_onboarding_btn.clicked.connect(self._open_onboarding)
+        rs_lay.addWidget(self.run_onboarding_btn)
+        grp.add_row(r_setup)
 
         return grp
 
@@ -3985,10 +4546,7 @@ class MainWindow(QMainWindow):
 
         self.lang_combo = LauncherComboBox()
         self.lang_combo.setMinimumWidth(148)
-        for lg in Lang.all():
-            self.lang_combo.addItem(lg.name, lg.code)
-        curr_idx = next((i for i, lg in enumerate(Lang.all()) if lg.code == self.m.lang.code), 0)
-        self.lang_combo.setCurrentIndex(curr_idx)
+        self._sync_lang_combo()
         self.lang_combo.currentIndexChanged.connect(self._on_lang_combo_changed)
         rl_lay.addWidget(self.lang_combo)
         grp.add_row(r_lang)
@@ -4015,28 +4573,7 @@ class MainWindow(QMainWindow):
         grp.add_row(r_notif)
         grp.add_divider()
 
-        # Row 3: Run setup again (OnboardingDialog)
-        r_setup = QWidget()
-        rs_lay = QHBoxLayout(r_setup)
-        rs_lay.setContentsMargins(18, 12, 18, 12)
-        scol = QVBoxLayout()
-        scol.setSpacing(2)
-        self.setup_row_title = QLabel(self.m.t('settings.setup'))
-        self.setup_row_title.setObjectName('rowTitle')
-        self.setup_row_note = QLabel(self.m.t('settings.setupNote'))
-        self.setup_row_note.setObjectName('muted')
-        self.setup_row_note.setWordWrap(True)
-        scol.addWidget(self.setup_row_title)
-        scol.addWidget(self.setup_row_note)
-        rs_lay.addLayout(scol, 1)
-        self.run_onboarding_btn = QPushButton(self.m.t('settings.setupBtn'))
-        self.run_onboarding_btn.setMinimumWidth(148)
-        self.run_onboarding_btn.clicked.connect(self._open_onboarding)
-        rs_lay.addWidget(self.run_onboarding_btn)
-        grp.add_row(r_setup)
-        grp.add_divider()
-
-        # Row 4: App Version
+        # Row 3: App Version
         r_ver = QWidget()
         rv_lay = QHBoxLayout(r_ver)
         rv_lay.setContentsMargins(18, 12, 18, 12)
@@ -4061,9 +4598,34 @@ class MainWindow(QMainWindow):
 
         return grp
 
+    def _sync_lang_combo(self) -> None:
+        if not hasattr(self, 'lang_combo'):
+            return
+        choice = str(self.m.settings.value('languageChoice', '') or '')
+        self.lang_combo.blockSignals(True)
+        self.lang_combo.clear()
+        self.lang_combo.addItem(self.m.t('settings.language.system'), 'system')
+        for lg in Lang.all():
+            self.lang_combo.addItem(lg.name, lg.code)
+        if choice in ('', 'system'):
+            self.lang_combo.setCurrentIndex(0)
+        else:
+            idx = self.lang_combo.findData(choice)
+            self.lang_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self.lang_combo.blockSignals(False)
+
     def _on_lang_combo_changed(self, idx: int) -> None:
         code = self.lang_combo.itemData(idx)
-        if code and code != self.m.lang.code:
+        if not code:
+            return
+        self.m.settings.setValue('languageChoice', str(code))
+        if code == 'system':
+            detected = Lang.initial()
+            if detected.code != self.m.lang.code:
+                self.m.set_lang(detected)
+            else:
+                self._refresh_all()
+        elif code != self.m.lang.code:
             self.m.set_lang(Lang(str(code)))
 
     @staticmethod
@@ -4129,27 +4691,36 @@ class MainWindow(QMainWindow):
     def _build_activity_bar(self) -> QFrame:
         bar = QFrame()
         bar.setObjectName('activityBar')
-        bar.setFixedHeight(44)
+        bar.setFixedHeight(80)
         row = QHBoxLayout(bar)
         row.setContentsMargins(28, 0, 28, 0)
-        row.setSpacing(12)
+        row.setSpacing(14)
 
-        self.act_dot = StatusDot(style.NEUTRAL_DOT, size=7)
-        row.addWidget(self.act_dot)
+        self.act_dot = StatusDot(style.NEUTRAL_DOT, size=9)
+        row.addWidget(self.act_dot, 0, Qt.AlignVCenter)
 
+        text_col = QVBoxLayout()
+        text_col.setSpacing(3)
+        text_col.addStretch(1)
         self.act_title = QLabel(self.m.t('library.localNote'))
-        self.act_title.setStyleSheet('font-size: 12px; font-weight: 600;')
-        self.act_title.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
-        row.addWidget(self.act_title)
-
+        self.act_title.setStyleSheet('font-size: 14px; font-weight: 700;')
+        text_col.addWidget(self.act_title)
         self.act_detail = ElidedLabel('', elide_mode=Qt.ElideMiddle)
         self.act_detail.setObjectName('muted')
-        row.addWidget(self.act_detail, 1)
+        text_col.addWidget(self.act_detail)
+        text_col.addStretch(1)
+        row.addLayout(text_col, 1)
+
+        self.act_pct = QLabel('')
+        self.act_pct.setStyleSheet('font-size: 14px; font-weight: 700;')
+        self.act_pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.act_pct.hide()
+        row.addWidget(self.act_pct)
 
         self.act_progress = QProgressBar()
         self.act_progress.setRange(0, 100)
         self.act_progress.setTextVisible(False)
-        self.act_progress.setFixedWidth(160)
+        self.act_progress.setFixedWidth(240)
         self.act_progress.hide()
         row.addWidget(self.act_progress)
 
@@ -4161,14 +4732,71 @@ class MainWindow(QMainWindow):
 
         self.act_stop_btn = QPushButton(self.m.t('btn.stop'))
         self.act_stop_btn.setObjectName('danger')
-        self.act_stop_btn.clicked.connect(self._cancel_active_and_queued_builds)
+        self.act_stop_btn.clicked.connect(self._stop_current_build)
         self.act_stop_btn.hide()
         row.addWidget(self.act_stop_btn)
 
+        self.act_dismiss_btn = QPushButton('✕')
+        self.act_dismiss_btn.setObjectName('iconBtn')
+        self.act_dismiss_btn.setFixedSize(32, 32)
+        self.act_dismiss_btn.setToolTip(self.m.t('library.dismissSkipped'))
+        self.act_dismiss_btn.setAccessibleName(self.m.t('library.dismissSkipped'))
+        self.act_dismiss_btn.setCursor(Qt.PointingHandCursor)
+        self.act_dismiss_btn.clicked.connect(self._dismiss_activity_done)
+        self.act_dismiss_btn.hide()
+        row.addWidget(self.act_dismiss_btn)
+
+        self._activity_done_timer = QTimer(self)
+        self._activity_done_timer.setSingleShot(True)
+        self._activity_done_timer.setInterval(10_000)
+        self._activity_done_timer.timeout.connect(self._dismiss_activity_done)
         return bar
 
+    def _show_activity_done(self, text: str, *, ok: bool) -> None:
+        self._activity_done_text = text
+        self._activity_done_ok = ok
+        if hasattr(self, '_activity_done_timer'):
+            self._activity_done_timer.start()
+        self._refresh_activity_bar()
+
+    def _dismiss_activity_done(self) -> None:
+        self._activity_done_text = ''
+        if hasattr(self, '_activity_done_timer'):
+            self._activity_done_timer.stop()
+        if hasattr(self, 'activity_bar'):
+            self._refresh_activity_bar()
+
+    def _notify_completion(self, title: str, message: str, *, ok: bool) -> None:
+        """Tray notification when the platform offers one, beep only as fallback."""
+        if not self.m.settings_value('notifyOnComplete', True):
+            return
+        if self.isActiveWindow():
+            return
+        try:
+            if QSystemTrayIcon.isSystemTrayAvailable() and QSystemTrayIcon.supportsMessages():
+                if self._tray_icon is None:
+                    self._tray_icon = QSystemTrayIcon(self.windowIcon(), self)
+                    self._tray_icon.setToolTip('NX2Apple')
+                self._tray_icon.show()
+                self._tray_icon.showMessage(
+                    title,
+                    message,
+                    QSystemTrayIcon.MessageIcon.Information if ok
+                    else QSystemTrayIcon.MessageIcon.Critical,
+                    8000,
+                )
+                return
+        except Exception:
+            pass
+        QApplication.beep()
+
     def _refresh_activity_bar(self) -> None:
-        self.activity_bar.setVisible(not self.m.running or self._current_page != 'builds')
+        if not hasattr(self, 'act_title'):
+            return
+        done_text = getattr(self, '_activity_done_text', '')
+        self.activity_bar.setVisible(
+            bool(done_text) or not self.m.running or self._current_page != 'builds'
+        )
         if self.m.running:
             self.act_dot.set_color(style.AMBER)
             act_lbl = self.m.t('activity.ios' if self.m.target == 'ios' else 'activity.mac')
@@ -4177,18 +4805,49 @@ class MainWindow(QMainWindow):
                 cur, total = bq_store.progress_counts()
                 if total > 0:
                     act_lbl = f'{act_lbl} ({cur} / {total})'
+            if getattr(self, '_stopping', False):
+                act_lbl = self.m.t('library.stopping')
             self.act_title.setText(act_lbl)
-            curr_stage = next((s for s in self.m.stages if s.state == 'running'), None)
-            done_cnt = sum(1 for s in self.m.stages if s.state == 'done')
-            total_cnt = max(7, len(self.m.stages))
-            pct = int(min(95, (done_cnt * 100) // total_cnt))
-            self.act_detail.setText(f"{curr_stage.name}: {curr_stage.detail}" if curr_stage else '')
-            self.act_progress.setValue(pct)
+            curr_stage = next((st for st in reversed(self.m.stages) if st.state == 'running'), None)
+            self.act_detail.setText(
+                f"{curr_stage.name}: {curr_stage.detail}" if curr_stage and curr_stage.detail
+                else (curr_stage.name if curr_stage else '')
+            )
+            overall, _segs = self._overall_progress()
+            if overall is None:
+                self.act_progress.setRange(0, 0)
+                self.act_pct.setText('')
+                self.act_pct.hide()
+            else:
+                pct = int(round(min(max(overall, 0.0), 1.0) * 100))
+                self.act_progress.setRange(0, 100)
+                self.act_progress.setValue(pct)
+                self.act_pct.setText(f'{pct}%')
+                self.act_pct.show()
             self.act_progress.show()
             self.act_view_btn.setText(self.m.t('library.viewBuild'))
             self.act_view_btn.setVisible(self._current_page != 'builds')
-            self.act_stop_btn.setText(self.m.t('btn.stop'))
+            stopping = bool(getattr(self, '_stopping', False))
+            self.act_stop_btn.setText(self.m.t('library.stopping') if stopping else self.m.t('btn.stop'))
+            self.act_stop_btn.setEnabled(not stopping)
             self.act_stop_btn.show()
+            self.act_dismiss_btn.hide()
+        elif done_text:
+            ok = bool(getattr(self, '_activity_done_ok', True))
+            self.act_dot.set_color(style.GREEN if ok else style.DANGER)
+            self.act_title.setText(self.m.t('msg.done') if ok else self.m.t('build.header.failed'))
+            self.act_detail.setText(done_text)
+            self.act_progress.setRange(0, 100)
+            self.act_progress.setValue(100 if ok else 0)
+            self.act_progress.show()
+            self.act_pct.setText('100%' if ok else '')
+            self.act_pct.setVisible(ok)
+            self.act_view_btn.setText(self.m.t('library.viewBuild'))
+            self.act_view_btn.setVisible(self._current_page != 'builds')
+            self.act_stop_btn.hide()
+            self.act_dismiss_btn.setToolTip(self.m.t('library.dismissSkipped'))
+            self.act_dismiss_btn.setAccessibleName(self.m.t('library.dismissSkipped'))
+            self.act_dismiss_btn.show()
         else:
             has_block = bool(
                 self.m.repo_ok and self.m.deps_checked and self.m.all_deps_ok and self.m.prebuild_block_reason()
@@ -4199,8 +4858,10 @@ class MainWindow(QMainWindow):
             self.act_title.setText(self.m.t('library.localNote'))
             self.act_detail.setText(self.footer.text())
             self.act_progress.hide()
+            self.act_pct.hide()
             self.act_view_btn.hide()
             self.act_stop_btn.hide()
+            self.act_dismiss_btn.hide()
 
     def _add_current_to_queue(self) -> None:
         if not hasattr(self.m, 'enqueue_current_game'):
@@ -4255,9 +4916,10 @@ class MainWindow(QMainWindow):
             parts.append(f"{self.m.t('queue.status.skipped')}: {skip_c}")
         if parts:
             self.footer.setStyleSheet(f'color: {style.AMBER if fail_c else style.GREEN}; font-size: 12.5px;')
-            self.footer.setText(f"{self.m.t('queue.title')} · " + ' · '.join(parts))
-        if self.m.settings_value('notifyOnComplete', True) and not self.isActiveWindow():
-            QApplication.beep()
+            summary = f"{self.m.t('queue.title')} · " + ' · '.join(parts)
+            self.footer.setText(summary)
+            self._show_activity_done(summary, ok=not fail_c)
+            self._notify_completion(self.m.t('queue.title'), summary, ok=not fail_c)
 
     # ================================================================ Refresh Logic
 
@@ -4265,19 +4927,19 @@ class MainWindow(QMainWindow):
         t = self.m.t
         self.lang_btn.setText(self.m.lang.toggle_label)
 
-        # Sync language dropdown without re-triggering signal
-        self.lang_combo.blockSignals(True)
-        curr_idx = next((i for i, lg in enumerate(Lang.all()) if lg.code == self.m.lang.code), 0)
-        self.lang_combo.setCurrentIndex(curr_idx)
-        self.lang_combo.blockSignals(False)
+        self._sync_lang_combo()
 
         # Navigation bar texts
         self.nav_seg.set_items(
             [('library', t('nav.library')), ('builds', t('nav.builds'))],
             selected=self._current_page if self._current_page in ('library', 'builds') else '',
         )
-        self.settings_btn.setToolTip(t('nav.settings'))
+        self.settings_btn.setToolTip(f"{t('nav.settings')} (Ctrl+,)")
         self.settings_btn.setAccessibleName(t('nav.settings'))
+        self.search_btn.setToolTip(f"{t('library.search')} (Ctrl+F)")
+        self.search_btn.setAccessibleName(t('library.search'))
+        self.supported_btn.setToolTip(f"{t('supported.title')} (Ctrl+G)")
+        self.activity_btn.setToolTip(f"{t('activity.button')} (Ctrl+L)")
         self.search_input.setPlaceholderText(t('library.search'))
         self.stale_shader_dismiss_btn.setToolTip(t('library.dismissSkipped'))
         self.stale_shader_dismiss_btn.setAccessibleName(t('library.dismissSkipped'))
@@ -4316,14 +4978,21 @@ class MainWindow(QMainWindow):
         self.log.setPlaceholderText(t('log.placeholder'))
 
         # Settings page texts
-        self.settings_heading.set_text(t('settings.heading'), t('settings.note'))
+        self.settings_heading.set_text(t('settings.heading'), self._settings_category_note(self._settings_category))
         self.settings_lib_group.set_title(t('section.library'))
         self.lib_folder_title.setText(t('library.folderTitle'))
         self.lib_folder_path_lbl.setText(self.m.library.games_folder or t('library.folderUnset'))
         self.lib_folder_hint_lbl.setText(t('library.folderHint'))
         _set_dot(self.lib_folder_dot, style.GREEN if self.m.library.games_folder else style.NEUTRAL_DOT)
         self.settings_rescan_btn.setText(t('library.rescan'))
+        self.settings_rescan_btn.setToolTip(f"{t('library.rescan')} (Ctrl+R)")
         self.settings_lib_choose_btn.setText(t('library.chooseFolder'))
+        self.settings_cat_seg.set_items(
+            [(c, t('settings.cat.' + c)) for c in ('general', 'library', 'controls', 'tools')],
+            selected=self._settings_category,
+        )
+        self._refresh_keys_card()
+        self._refresh_controls_card()
 
         self.tools_group.set_title(t('section.tools'))
         self.repo_title.setText(t('repo.title'))
@@ -4489,6 +5158,12 @@ class MainWindow(QMainWindow):
             self.deps_summary.setText(t('dep.missing', req_missing))
         self.install_all_btn.setVisible(fixable)
         self.install_all_btn.setEnabled(not any_busy)
+        all_ready = req_missing == 0 and opt_missing == 0
+        if all_ready != getattr(self, '_deps_all_ready_prev', None):
+            self._deps_all_ready_prev = all_ready
+            self._deps_expanded = not all_ready
+            self.deps_rows_host.setVisible(self._deps_expanded)
+            self.deps_toggle_btn.setText(t('dep.hide' if self._deps_expanded else 'dep.show'))
 
         sig = (
             str(getattr(self.m, 'lang', '')),
@@ -4850,10 +5525,13 @@ class MainWindow(QMainWindow):
         self._refresh_engine_switcher()
 
     def _refresh_running(self) -> None:
+        if not self.m.running:
+            self._stopping = False
         self._show_failure()
         t = self.m.t
+        self.build_btn.setToolTip(f"{t('build.start')} (Ctrl+Enter)")
         if self.m.running:
-            self.build_btn.setText(t('build.cancel'))
+            self.build_btn.setText(t('library.stopping') if getattr(self, '_stopping', False) else t('build.cancel'))
             self.build_btn.setObjectName('danger')
             self.build_btn.setEnabled(True)
         else:
@@ -4931,12 +5609,20 @@ class MainWindow(QMainWindow):
         self.reveal_ipa_btn.hide()
         self.reveal_arc_btn.hide()
         self.reveal_app_btn.setVisible(bool(self.m.mac_app_path) and Path(self.m.mac_app_path).exists())
+        self._stopping = False
         self._refresh_install_card()
         self._refresh_library()
-        self._refresh_activity_bar()
-
-        if self.m.settings_value('notifyOnComplete', True) and not self.isActiveWindow():
-            QApplication.beep()
+        self._show_activity_done(self.footer.text(), ok=ok)
+        queue_active = bool(
+            getattr(self.m, 'build_queue', None) is not None
+            and (self.m.build_queue.active or self.m.build_queue.has_waiting)
+        )
+        if not queue_active:
+            self._notify_completion(
+                'NX2Apple',
+                self.footer.text() or (t('msg.done') if ok else t('build.header.failed')),
+                ok=ok,
+            )
 
     # ================================================================ Failure Card Actions
 
@@ -5151,7 +5837,7 @@ class MainWindow(QMainWindow):
     def _build_clicked(self, *, title_id: str | None = None, skip_defender_prompt: bool = False) -> None:
         if self.m.running:
             if title_id is None:
-                self._cancel_active_and_queued_builds()
+                self._stop_current_build()
             return
         should_prompt_fn = getattr(self.m, 'should_prompt_defender_before_build', None)
         if not skip_defender_prompt and callable(should_prompt_fn) and should_prompt_fn(title_id=title_id):
@@ -5230,6 +5916,9 @@ class MainWindow(QMainWindow):
             self.m.ask_sdk_archive = None
 
     def closeEvent(self, event) -> None:
+        self._save_window_geometry()
+        if getattr(self, '_tray_icon', None) is not None:
+            self._tray_icon.hide()
         self._teardown_window_bindings()
         super().closeEvent(event)
 

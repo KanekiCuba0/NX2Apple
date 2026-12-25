@@ -6,7 +6,7 @@ import sys
 
 # Surface & border tokens (aligned with frontend/design-tokens/tokens.json)
 BG = '#0e0e0f'
-SURFACE = '#141416'
+SURFACE = '#1a1a1c'          # color.surface (card, sheet, dialog)
 CARD = '#1a1a1c'
 SURFACE_RAISED = '#202023'
 CARD_HOVER = '#222225'
@@ -16,12 +16,12 @@ HAIRLINE = 'rgba(255, 255, 255, 0.06)'
 SEPARATOR = 'rgba(255, 255, 255, 0.10)'
 DIVIDER = SEPARATOR
 
-# Text hierarchy
-TEXT = '#f5f5f7'
-MUTED = '#a1a1a8'
-FAINT = '#787880'
-PATH = '#7a7c84'
-HINT = '#a8aab0'
+# Text hierarchy: white at 90/60/40% (color.text primary/secondary/tertiary), as solids
+TEXT = '#e6e6e6'
+MUTED = '#999999'
+FAINT = '#666666'
+PATH = MUTED
+HINT = MUTED
 
 # Accent tokens (cream)
 ACCENT = '#fff0d6'          # color.accent
@@ -39,7 +39,7 @@ DANGER = '#ff6b66'          # color.status.error
 RED = DANGER
 DANGER_FILL = '#d23b36'     # color.status.errorFill (4.75:1 contrast with white label)
 DANGER_ON = '#ffffff'       # color.status.errorOn
-NEUTRAL_DOT = '#787880'
+NEUTRAL_DOT = '#91949c'     # LauncherPalette.unbuilt
 
 # Four converged corner radii (tokens.json radius: chip / card / sheet / control)
 RADIUS_CHIP = 6
@@ -47,12 +47,22 @@ RADIUS_CARD = 12
 RADIUS_SHEET = 16
 RADIUS_CONTROL = 18
 
-BTN = '#1b1b1e'
-BTN_HOVER = '#242428'
-BTN_PRESSED = '#2d2d32'
-BTN_EDGE = '#2a2a2e'
-FIELD = '#161618'
-TRACK = '#26262a'
+# Secondary button / menu / pop-up fill (LauncherPalette.secondaryFill/Hover/Pressed/Border)
+BTN = '#202023'
+BTN_HOVER = '#2a2a2e'
+BTN_PRESSED = '#353539'
+BTN_EDGE = 'rgba(255, 255, 255, 0.10)'
+SECONDARY_FILL = BTN
+SECONDARY_HOVER = BTN_HOVER
+SECONDARY_PRESSED = BTN_PRESSED
+FIELD = BTN
+# LauncherSegmented track + inactive text (white 75% as a solid)
+TRACK = '#242427'
+SEGMENT_TRACK = TRACK
+SEGMENT_TEXT = '#bfbfbf'
+CONTROL_HEIGHT = 36         # control.height: every button/dropdown row
+CARD_ART_RADIUS = 5         # LibraryCardLayout.radius
+CARD_ASPECT = 1.8           # LibraryCardLayout.aspect
 MONO = '"Cascadia Mono", "Consolas", "SF Mono", "Menlo", monospace'
 
 
@@ -176,7 +186,7 @@ QToolTip {{
     font-size: 9pt;
 }}
 QMenu {{
-    background: {SURFACE_RAISED};
+    background: {SURFACE};
     color: {TEXT};
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: {RADIUS_CARD}px;
@@ -279,7 +289,6 @@ QFrame#activityBar {{
     background: {SURFACE};
     border-top: 1px solid {HAIRLINE};
 }}
-}}
 QListWidget#supportedList::item {{
     padding: 9px 12px;
     border-radius: 9px;
@@ -329,38 +338,37 @@ QLabel#mono {{
     font-size: 9pt;
 }}
 QPushButton {{
-    background: rgba(255, 255, 255, 0.07);
+    background: {BTN};
     color: {TEXT};
-    border: 1px solid rgba(255, 255, 255, 0.11);
-    border-radius: {RADIUS_CARD}px;
+    border: 1px solid {BTN_EDGE};
+    border-radius: {RADIUS_CONTROL}px;
     padding: 6px 16px;
-    min-height: 20px;
+    min-height: 22px;
     font-weight: 600;
     font-size: 9.5pt;
     outline: none;
 }}
 QPushButton:hover {{
-    background: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.20);
+    background: {BTN_HOVER};
 }}
 QPushButton:pressed {{
-    background: rgba(255, 255, 255, 0.05);
+    background: {BTN_PRESSED};
 }}
 QPushButton[kbFocus="true"]:focus {{
     border: 2px solid {ACCENT};
 }}
 QPushButton:disabled {{
-    background: rgba(255, 255, 255, 0.03);
-    color: #5a5a62;
+    background: {BTN};
+    color: {FAINT};
     border-color: rgba(255, 255, 255, 0.05);
 }}
 QPushButton#creamPill {{
     background: {ACCENT};
     color: {ACCENT_INK};
     border: 1px solid transparent;
-    border-radius: {RADIUS_SHEET}px;
+    border-radius: {RADIUS_CONTROL}px;
     padding: 6px 18px;
-    min-height: 20px;
+    min-height: 22px;
     font-size: 9.5pt;
     font-weight: 700;
     outline: none;
@@ -382,9 +390,9 @@ QPushButton#creamOutlinePill {{
     background: rgba(255, 240, 214, 0.09);
     color: {ACCENT};
     border: 1px solid rgba(255, 240, 214, 0.38);
-    border-radius: {RADIUS_SHEET}px;
+    border-radius: {RADIUS_CONTROL}px;
     padding: 6px 18px;
-    min-height: 20px;
+    min-height: 22px;
     font-size: 9.5pt;
     font-weight: 700;
     outline: none;
@@ -409,7 +417,7 @@ QPushButton#primary {{
     color: {ACCENT_INK};
     border: 1px solid transparent;
     border-radius: {RADIUS_CONTROL}px;
-    padding: 9px 26px;
+    padding: 6px 26px;
     min-height: 22px;
     font-size: 10.5pt;
     font-weight: 700;
@@ -453,22 +461,22 @@ QPushButton#heroPlay:disabled {{
     color: rgba(255, 255, 255, 0.40);
 }}
 QPushButton#heroSecondary {{
-    background: rgba(26, 26, 28, 0.76);
+    background: rgba(32, 32, 35, 0.76);
     color: {TEXT};
     border: 1px solid rgba(255, 255, 255, 0.18);
-    border-radius: {RADIUS_SHEET}px;
-    padding: 7px 18px;
-    min-height: 20px;
+    border-radius: {RADIUS_CONTROL}px;
+    padding: 6px 18px;
+    min-height: 22px;
     font-size: 9.5pt;
     font-weight: 600;
     outline: none;
 }}
 QPushButton#heroSecondary:hover {{
-    background: rgba(40, 40, 44, 0.90);
+    background: rgba(42, 42, 46, 0.90);
     border-color: rgba(255, 255, 255, 0.30);
 }}
 QPushButton#heroSecondary:pressed {{
-    background: rgba(20, 20, 22, 0.88);
+    background: rgba(53, 53, 57, 0.92);
 }}
 QPushButton#heroSecondary[kbFocus="true"]:focus {{
     border: 2px solid {ACCENT};
@@ -482,7 +490,7 @@ QPushButton#iconBtn {{
     background: transparent;
     color: {MUTED};
     border: 1px solid transparent;
-    border-radius: {RADIUS_SHEET}px;
+    border-radius: {RADIUS_CONTROL}px;
     padding: 0px;
     min-height: 0px;
     outline: none;
@@ -498,7 +506,7 @@ QPushButton#iconBtnActive {{
     background: rgba(255, 240, 214, 0.14);
     color: {ACCENT};
     border: 1px solid rgba(255, 240, 214, 0.32);
-    border-radius: {RADIUS_SHEET}px;
+    border-radius: {RADIUS_CONTROL}px;
     padding: 0px;
     min-height: 0px;
     outline: none;
@@ -545,9 +553,9 @@ QPushButton#danger {{
     background: {DANGER_FILL};
     color: {DANGER_ON};
     border: 1px solid rgba(255, 107, 102, 0.45);
-    border-radius: {RADIUS_CARD}px;
+    border-radius: {RADIUS_CONTROL}px;
     padding: 6px 16px;
-    min-height: 20px;
+    min-height: 22px;
     font-weight: 600;
     font-size: 9.5pt;
     outline: none;
@@ -570,9 +578,9 @@ QPushButton#ghost {{
     background: transparent;
     color: {MUTED};
     border: 1px solid transparent;
-    border-radius: {RADIUS_CHIP}px;
-    padding: 5px 10px;
-    min-height: 18px;
+    border-radius: {RADIUS_CONTROL}px;
+    padding: 6px 12px;
+    min-height: 22px;
     font-weight: 600;
     font-size: 9.5pt;
     outline: none;
@@ -602,22 +610,22 @@ QToolButton[kbFocus="true"]:focus {{
     border: 2px solid {ACCENT};
 }}
 QLineEdit#searchField {{
-    background: rgba(255, 255, 255, 0.07);
+    background: {BTN};
     color: {TEXT};
-    border: 1px solid rgba(255, 255, 255, 0.11);
-    border-radius: {RADIUS_SHEET}px;
-    padding: 5px 14px;
+    border: 1px solid {BTN_EDGE};
+    border-radius: {RADIUS_CONTROL}px;
+    padding: 6px 14px;
+    min-height: 22px;
     font-size: 9.5pt;
     selection-background-color: {ACCENT};
     selection-color: {ACCENT_INK};
 }}
 QLineEdit#searchField:hover {{
-    background: rgba(255, 255, 255, 0.09);
-    border-color: rgba(255, 255, 255, 0.18);
+    background: {BTN_HOVER};
 }}
 QLineEdit#searchField:focus {{
     border: 2px solid {ACCENT};
-    background: rgba(255, 255, 255, 0.10);
+    background: {BTN_HOVER};
 }}
 QCheckBox {{
     color: {TEXT};
@@ -681,19 +689,19 @@ QCheckBox#platformChipCheck[kbFocus="true"]:focus {{
     border: 2px solid {ACCENT};
 }}
 QComboBox#launcherDropdown {{
-    background: rgba(255, 255, 255, 0.06);
+    background: {BTN};
     color: {TEXT};
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: {RADIUS_CARD}px;
+    border: 1px solid {BTN_EDGE};
+    border-radius: {RADIUS_CONTROL}px;
     padding: 6px 28px 6px 12px;
+    min-height: 22px;
     font-size: 9.5pt;
     font-weight: 500;
     min-width: 148px;
     outline: none;
 }}
 QComboBox#launcherDropdown:hover {{
-    background: rgba(255, 255, 255, 0.10);
-    border-color: rgba(255, 255, 255, 0.20);
+    background: {BTN_HOVER};
 }}
 QComboBox#launcherDropdown[kbFocus="true"]:focus {{
     border: 2px solid {ACCENT};
@@ -709,7 +717,7 @@ QComboBox#launcherDropdown::down-arrow {{
     height: 0px;
 }}
 QComboBox QAbstractItemView {{
-    background: {SURFACE_RAISED};
+    background: {SURFACE};
     color: {TEXT};
     border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: {RADIUS_CARD}px;

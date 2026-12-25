@@ -201,10 +201,17 @@ class QtUiPolishTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             # Empty library lands on Library welcome screen
-            _m_empty, w_empty = self._make_window(root / 'empty')
+            m_empty, w_empty = self._make_window(root / 'empty')
             self.assertEqual(w_empty._current_page, 'library')
             self.assertEqual(w_empty.lib_stack.currentIndex(), 0)
-            self.assertFalse(w_empty.empty_lib_icon.pixmap().isNull())
+            # Empty state: big title + pills, no welcome note, radius-5 placeholders
+            self.assertEqual(w_empty.lib_welcome_title.text(), m_empty.t('library.empty.title'))
+            self.assertFalse(hasattr(w_empty, 'lib_welcome_note'))
+            self.assertEqual(w_empty.lib_first_build_btn.objectName(), 'heroPlay')
+            self.assertIn(m_empty.t('library.firstBuild'), w_empty.lib_first_build_btn.text())
+            self.assertEqual(w_empty.lib_choose_folder_btn.objectName(), 'heroSecondary')
+            self.assertEqual(len(w_empty.empty_placeholders), 5)
+            self.assertIn('border-radius: 5px', w_empty.empty_placeholders[0].styleSheet())
 
             # Single game lands on populated Hero + hides overflow arrows
             g1 = lib.LibraryGame('0100000000010000', 'Celeste', inputs={'base': ['c.nsp']})
@@ -379,7 +386,7 @@ class QtUiPolishTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             _m, w = self._make_window(Path(td))
-            self.assertEqual(len(w._shortcuts), 5)
+            self.assertEqual(len(w._shortcuts), 11)  # + Ctrl+Enter compile, Ctrl+Q quit
             w._switch_page('builds')
             self.assertEqual(w._current_page, 'builds')
             w._focus_search()
@@ -548,6 +555,87 @@ class QtUiPolishTests(unittest.TestCase):
             self.assertEqual(w.stale_shader_dismiss_btn.toolTip(), m.t('library.dismissSkipped'))
             self.assertEqual(w.stale_shader_dismiss_btn.accessibleName(), m.t('library.dismissSkipped'))
 
+
+    def test_p0_window_activity_hero_queue_and_settings(self) -> None:
+        from nspb_qt import library as lib
+        from nspb_qt.model import Dep, DepState
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            g1 = lib.LibraryGame('0100000000010000', 'Celeste', inputs={'base': ['c.nsp']})
+            g2 = lib.LibraryGame('0100000000020000', 'Hades', inputs={'base': ['h.nsp']})
+            m, w = self._make_window(root, games=[g1, g2], width=1280, height=900)
+
+            # Window: no version in title, 1280x900 default, 900x680 minimum
+            self.assertEqual(w.windowTitle(), 'NX2Apple')
+            self.assertEqual((w.minimumWidth(), w.minimumHeight()), (900, 680))
+
+            # Activity bar is a taller footer; completed state dismisses
+            self.assertGreaterEqual(w.activity_bar.height(), 72)
+            self.assertLessEqual(w.activity_bar.height(), 96)
+            w._show_activity_done('done text', ok=True)
+            self.assertFalse(w.act_dismiss_btn.isHidden())
+            self.assertEqual(w.act_dismiss_btn.text(), '✕')
+            w._dismiss_activity_done()
+            self.assertTrue(w.act_dismiss_btn.isHidden())
+
+            # Hero: Add to queue while another build runs, then Queued
+            m.running = True
+            m._is_fast_refresh = True
+            m._fast_refresh_tid = g1.title_id
+            m.library.select(g2.title_id)
+            w._refresh_library()
+            self.assertEqual(w.hero.primary_btn.text(), m.t('queue.add'))
+            w._on_hero_primary()
+            self.assertEqual(w.hero.primary_btn.text(), m.t('library.queued'))
+            self.assertEqual(w.hero.status_lbl.text(), m.t('library.queued').upper())
+            m.running = False
+            m._is_fast_refresh = False
+            m._fast_refresh_tid = ''
+
+            # Stop cancels only the current build, never the queue
+            cancelled: list[bool] = []
+            m.cancel_build = lambda: cancelled.append(True)
+            m.running = True
+            w._stop_current_build()
+            self.assertEqual(cancelled, [True])
+            self.assertTrue(w._stopping)
+            self.assertFalse(w.act_stop_btn.isEnabled())
+            self.assertEqual(len(m.build_queue.queued_entries), 1)
+            m.running = False
+            w._refresh_running()
+            self.assertFalse(w._stopping)
+
+            # No results: big hero title + clear-search primary
+            w._on_search_changed('zzzz-no-match')
+            self.assertTrue(w._no_results)
+            self.assertEqual(w.hero.title_lbl.text(), m.t('library.noResults'))
+            self.assertEqual(w.hero.primary_btn.text(), m.t('library.clearSearch'))
+            w._on_search_changed('')
+            self.assertFalse(w._no_results)
+
+            # Settings: per-category note, controls sliders persist, keys/tools,
+            # assistant in Tools (not General), System language option
+            w._switch_page('settings')
+            w._on_settings_category_changed('controls')
+            self.assertEqual(w.settings_heading.note_label.text(), m.t('settings.note.controls'))
+            self.assertTrue(w.controls_group.isVisible())
+            w.deadzone_sliders['left'].setValue(23)
+            self.assertEqual(int(m.settings.value('deadzoneLeft')), 23)
+            w._on_settings_category_changed('tools')
+            self.assertTrue(w.keys_group.isVisible())
+            self.assertTrue(w.tools_group.isAncestorOf(w.run_onboarding_btn))
+            self.assertFalse(w.app_group.isAncestorOf(w.run_onboarding_btn))
+            self.assertEqual(w.lang_combo.itemData(0), 'system')
+            self.assertEqual(w.lang_combo.itemText(0), m.t('settings.language.system'))
+
+            # Dependencies collapse when everything is ready
+            m.deps = [Dep('python', 'dep.python', 'dep.python.hint', DepState.OK, 'python3')]
+            m.deps_checked = True
+            w._refresh_deps()
+            self.assertTrue(w.deps_rows_host.isHidden())
+            self.assertEqual(w.deps_toggle_btn.text(), m.t('dep.show'))
+
     def test_stale_shader_non_blocking_banner_and_remove_confirmation(self) -> None:
         from nspb_qt import library as lib
         from nspb_qt import refresh_flow as rf
@@ -564,8 +652,19 @@ class QtUiPolishTests(unittest.TestCase):
             w._dismiss_stale_shader_banner()
             self.assertTrue(w.stale_shader_banner.isHidden())
 
-            # Remove from collection requires confirmation
-            with mock.patch.object(QMessageBox, 'exec', return_value=0), \
+            # Remove from collection requires confirmation (ConfirmDialog sheet
+            # when present, QMessageBox fallback otherwise)
+            from nspb_qt import ui as ui_mod
+
+            class _FakeConfirm:
+                def __init__(self, *a, **kw):
+                    self.confirmed = False
+
+                def exec(self):
+                    return 0
+
+            with mock.patch.object(ui_mod, 'ConfirmDialog', _FakeConfirm), \
+                 mock.patch.object(QMessageBox, 'exec', return_value=0), \
                  mock.patch.object(QMessageBox, 'clickedButton', return_value=None):
                 w._confirm_remove_from_library(g)
             self.assertEqual(len(m.library.games), 1)

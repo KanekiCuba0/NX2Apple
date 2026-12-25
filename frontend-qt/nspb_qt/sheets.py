@@ -23,7 +23,6 @@ def _is_qt_valid(obj: object) -> bool:
     except Exception:
         return False
 from PySide6.QtWidgets import (
-    QApplication,
     QCheckBox,
     QDialog,
     QFileDialog,
@@ -51,6 +50,167 @@ from .widgets import CardGroup, LauncherSegmented, LauncherSwitch, StatusDot, in
 if TYPE_CHECKING:
     from .model import Model
 
+__all__ = [
+    'ConfirmDialog',
+    'FreeSpaceDialog',
+    'DeleteGameDialog',
+    'CheatsPreviewDialog',
+    'CheatSlipsTokenDialog',
+    'CheatsDialog',
+    'OnboardingDialog',
+    'DefenderPromptDialog',
+    'DriveSelectDialog',
+]
+
+# Mac sheet geometry: 32 pt side margins, 24 pt top/bottom, fixed sheet sizes.
+SHEET_MARGINS = (32, 24, 32, 24)
+
+
+def _sheet_layout(dialog: QDialog, spacing: int = 12) -> QVBoxLayout:
+    """Root layout for a sheet. The native window title is the only title, so
+    dialogs must not repeat it as a large in-content heading."""
+    style.ensure_app_theme()
+    dialog.setStyleSheet(style.STYLESHEET)
+    lay = QVBoxLayout(dialog)
+    lay.setContentsMargins(*SHEET_MARGINS)
+    lay.setSpacing(spacing)
+    return lay
+
+
+def _empty_state(message: str, glyph: str = '◇') -> QWidget:
+    """Centered icon + message empty state (Mac ContentUnavailableView style)."""
+    host = QWidget()
+    col = QVBoxLayout(host)
+    col.setContentsMargins(18, 28, 18, 28)
+    col.setSpacing(10)
+    icon = QLabel(glyph)
+    icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    icon.setFixedSize(52, 52)
+    icon.setStyleSheet(
+        f'color: {style.ACCENT}; background: rgba(255, 240, 214, 0.10); '
+        'border: 1px solid rgba(255, 240, 214, 0.24); border-radius: 26px; '
+        'font-size: 24px; font-weight: 600;'
+    )
+    icon_row = QHBoxLayout()
+    icon_row.addStretch(1)
+    icon_row.addWidget(icon)
+    icon_row.addStretch(1)
+    col.addLayout(icon_row)
+    lbl = QLabel(message)
+    lbl.setObjectName('muted')
+    lbl.setWordWrap(True)
+    lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    col.addWidget(lbl)
+    return host
+
+
+def _empty_card(message: str, glyph: str = '◇') -> CardGroup:
+    card = CardGroup()
+    card.add_row(_empty_state(message, glyph))
+    return card
+
+
+class ConfirmDialog(QDialog):
+    """Reusable Mac-style confirmation sheet, exported for ui.py.
+
+    Title, optional subtitle and note, Cancel plus a confirm button that is
+    red when ``destructive``. Return activates Cancel for destructive
+    confirmations (the Mac default) and the confirm button otherwise.
+    ``confirmed`` is True only when the confirm button was chosen.
+
+    Accepts either a model (anything with ``t()``) or a parent widget first::
+
+        ConfirmDialog(model, title, subtitle, note=..., confirm_text=...,
+                      cancel_text=..., destructive=True, parent=self).exec()
+        ConfirmDialog.ask(parent, title=..., destructive=True)
+    """
+
+    def __init__(
+        self,
+        model_or_parent=None,
+        title: str = '',
+        subtitle: str = '',
+        *,
+        note: str = '',
+        message: str = '',
+        confirm_text: str = '',
+        cancel_text: str = '',
+        destructive: bool = False,
+        parent: QWidget | None = None,
+    ) -> None:
+        model = None
+        if model_or_parent is not None and not isinstance(model_or_parent, QWidget):
+            model = model_or_parent
+        elif parent is None:
+            parent = model_or_parent
+        super().__init__(parent)
+        self.m = model
+        self.confirmed = False
+        self.destructive = destructive
+
+        def _t(key: str, fallback: str) -> str:
+            if model is not None and hasattr(model, 't'):
+                try:
+                    return model.t(key)
+                except Exception:
+                    pass
+            return fallback
+
+        # Internal title is the alert title, so the native one stays generic
+        # instead of duplicating it.
+        self.setWindowTitle('NX2Apple')
+        self.setFixedWidth(520)
+        lay = _sheet_layout(self, spacing=10)
+
+        title_lbl = QLabel(title)
+        title_lbl.setStyleSheet('font-size: 17px; font-weight: 800;')
+        title_lbl.setWordWrap(True)
+        lay.addWidget(title_lbl)
+
+        body = subtitle or message
+        if body:
+            sub_lbl = QLabel(body)
+            sub_lbl.setObjectName('muted')
+            sub_lbl.setWordWrap(True)
+            lay.addWidget(sub_lbl)
+        if note:
+            note_lbl = QLabel(note)
+            note_lbl.setObjectName('muted')
+            note_lbl.setWordWrap(True)
+            lay.addWidget(note_lbl)
+
+        lay.addSpacing(6)
+        foot = QHBoxLayout()
+        foot.setSpacing(10)
+        foot.addStretch(1)
+        self.cancel_btn = QPushButton(cancel_text or _t('fail.confirm.cancel', 'Cancel'))
+        self.cancel_btn.clicked.connect(self.reject)
+        foot.addWidget(self.cancel_btn)
+        self.confirm_btn = QPushButton(confirm_text or _t('free.done', 'Done'))
+        self.confirm_btn.setObjectName('danger' if destructive else 'creamPill')
+        self.confirm_btn.clicked.connect(self._confirm)
+        foot.addWidget(self.confirm_btn)
+        lay.addLayout(foot)
+
+        # Return = Cancel when destructive, otherwise Return = confirm.
+        default_btn = self.cancel_btn if destructive else self.confirm_btn
+        other_btn = self.confirm_btn if destructive else self.cancel_btn
+        default_btn.setDefault(True)
+        default_btn.setAutoDefault(True)
+        other_btn.setDefault(False)
+        other_btn.setAutoDefault(False)
+        default_btn.setFocus()
+        install_keyboard_focus_filter(self)
+
+    def _confirm(self) -> None:
+        self.confirmed = True
+        self.accept()
+
+    @classmethod
+    def ask(cls, model_or_parent=None, title: str = '', subtitle: str = '', **kwargs) -> bool:
+        dlg = cls(model_or_parent, title, subtitle, **kwargs)
+        return dlg.exec() == QDialog.DialogCode.Accepted and dlg.confirmed
+
 
 class FreeSpaceDialog(QDialog):
     """Build-folder cleanup dialog mirroring FreeSpaceSheet in FreeSpace.swift."""
@@ -61,8 +221,6 @@ class FreeSpaceDialog(QDialog):
         self.game = game
         self.setWindowTitle(f"{self.m.t('free.title')} — {game.name}")
         self.setMinimumSize(580, 460)
-        style.ensure_app_theme()
-        self.setStyleSheet(style.STYLESHEET)
 
         folder = lib.BuildFolder.location(game) or (game.work_dir or '')
         self.report = lib.BuildFolder.inspect(folder, game.title_id)
@@ -71,13 +229,7 @@ class FreeSpaceDialog(QDialog):
         }
         self._switches: dict[str, LauncherSwitch] = {}
 
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(24, 22, 24, 20)
-        lay.setSpacing(14)
-
-        title = QLabel(f"{self.m.t('free.title')} · {game.name}")
-        title.setStyleSheet('font-size: 20px; font-weight: 800;')
-        lay.addWidget(title)
+        lay = _sheet_layout(self, spacing=14)
 
         note = QLabel(self.m.t('free.note'))
         note.setObjectName('muted')
@@ -85,15 +237,7 @@ class FreeSpaceDialog(QDialog):
         lay.addWidget(note)
 
         if not self.report.items:
-            empty_card = CardGroup()
-            r = QWidget()
-            rl = QHBoxLayout(r)
-            rl.setContentsMargins(18, 18, 18, 18)
-            lbl = QLabel(self.m.t('free.empty'))
-            lbl.setObjectName('muted')
-            rl.addWidget(lbl)
-            empty_card.add_row(r)
-            lay.addWidget(empty_card)
+            lay.addWidget(_empty_card(self.m.t('free.empty'), '◎'))
         else:
             group = CardGroup()
             for idx, item in enumerate(self.report.items):
@@ -192,14 +336,15 @@ class FreeSpaceDialog(QDialog):
         b = self._selected_bytes()
         if b <= 0:
             return
-        ans = QMessageBox.question(
-            self,
+        if not ConfirmDialog.ask(
+            self.m,
             self.m.t('free.confirm', lib.format_bytes(b)),
             self.m.t('free.confirmNote'),
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if ans != QMessageBox.Yes:
+            confirm_text=self.m.t('free.confirmButton'),
+            cancel_text=self.m.t('fail.confirm.cancel'),
+            destructive=True,
+            parent=self,
+        ):
             return
         freed, failed = lib.BuildFolder.remove(self.report, self.selected_parts)
         if failed:
@@ -218,20 +363,12 @@ class DeleteGameDialog(QDialog):
         self.game = game
         self.confirmed = False
         self.setWindowTitle(self.m.t('delete.question', game.name))
-        self.setMinimumSize(520, 380)
-        style.ensure_app_theme()
-        self.setStyleSheet(style.STYLESHEET)
+        self.setFixedWidth(520)
 
         self.plan = lib.GameDeletionPlan.plan(game, measure=True, shell_root=self.m.shell_cache_path)
         self.delete_saves = False
 
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(24, 22, 24, 20)
-        lay.setSpacing(14)
-
-        title = QLabel(self.m.t('delete.question', game.name))
-        title.setStyleSheet('font-size: 20px; font-weight: 800;')
-        lay.addWidget(title)
+        lay = _sheet_layout(self, spacing=14)
 
         note = QLabel(self.m.t('delete.note') + ' ' + self.m.t('delete.sources'))
         note.setObjectName('muted')
@@ -310,11 +447,16 @@ class DeleteGameDialog(QDialog):
         foot = QHBoxLayout()
         foot.addStretch(1)
         cancel_btn = QPushButton(self.m.t('fail.confirm.cancel'))
+        self.cancel_btn = cancel_btn
         cancel_btn.clicked.connect(self.reject)
+        # Destructive sheet: Return cancels, like the Mac alert.
+        cancel_btn.setDefault(True)
+        cancel_btn.setAutoDefault(True)
         foot.addWidget(cancel_btn)
 
         self.confirm_btn = QPushButton(self.m.t('delete.confirm'))
         self.confirm_btn.setObjectName('danger')
+        self.confirm_btn.setAutoDefault(False)
         self.confirm_btn.setEnabled(not self.m.running)
         self.confirm_btn.clicked.connect(self._do_delete)
         foot.addWidget(self.confirm_btn)
@@ -352,17 +494,10 @@ class CheatsPreviewDialog(QDialog):
         self.candidate = candidate
         self.chosen_action = 'keep'  # 'keep' | 'merge' | 'replace'
         self.setWindowTitle(self.m.t('cheats.preview.title'))
-        self.setMinimumSize(640, 520)
-        style.ensure_app_theme()
-        self.setStyleSheet(style.STYLESHEET)
+        self.setFixedWidth(640)
+        self.setMinimumHeight(520)
 
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(24, 22, 24, 20)
-        lay.setSpacing(12)
-
-        title = QLabel(self.m.t('cheats.preview.title'))
-        title.setStyleSheet('font-size: 19px; font-weight: 800;')
-        lay.addWidget(title)
+        lay = _sheet_layout(self)
 
         sub = QLabel(self.m.t('cheats.preview.subtitle', candidate.build_id))
         sub.setObjectName('muted')
@@ -405,9 +540,7 @@ class CheatsPreviewDialog(QDialog):
         added_set = set(candidate.added_names)
         same_set = set(candidate.same_names)
         if not candidate.entries:
-            empty_lbl = QLabel(self.m.t('cheats.preview.emptyList'))
-            empty_lbl.setObjectName('muted')
-            list_lay.addWidget(empty_lbl)
+            list_lay.addWidget(_empty_card(self.m.t('cheats.preview.emptyList'), '✦'))
         else:
             grp = CardGroup()
             for idx, it in enumerate(candidate.entries):
@@ -454,10 +587,11 @@ class CheatsPreviewDialog(QDialog):
         foot.addStretch(1)
         if candidate.added_names:
             merge_btn = QPushButton(self.m.t('cheats.preview.mergeAdded', len(candidate.added_names)))
-            merge_btn.setObjectName('primary')
             merge_btn.clicked.connect(lambda: self._finish('merge'))
             foot.addWidget(merge_btn)
         replace_btn = QPushButton(self.m.t('cheats.preview.replaceOnline'))
+        replace_btn.setObjectName('creamPill')
+        replace_btn.setDefault(True)
         replace_btn.clicked.connect(lambda: self._finish('replace'))
         foot.addWidget(replace_btn)
         lay.addLayout(foot)
@@ -495,30 +629,24 @@ class CheatSlipsTokenDialog(QDialog):
         self.token_saved = False
 
         self.setWindowTitle(self.m.t('cheats.cheatslips.title'))
-        self.setMinimumSize(500, 400)
-        style.ensure_app_theme()
-        self.setStyleSheet(style.STYLESHEET)
+        self.setFixedWidth(520)
+        self.setMinimumHeight(400)
 
         self._loginDone.connect(self._on_login_done)
 
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(24, 22, 24, 20)
-        lay.setSpacing(12)
-
-        title = QLabel(self.m.t('cheats.cheatslips.title'))
-        title.setStyleSheet('font-size: 18px; font-weight: 800;')
-        lay.addWidget(title)
+        lay = _sheet_layout(self)
 
         sub = QLabel(self.m.t('cheats.cheatslips.subtitle'))
         sub.setObjectName('muted')
         sub.setWordWrap(True)
         lay.addWidget(sub)
 
-        # Status & direct token input card
-        token_card = CardGroup()
-        status_row = QWidget()
-        srl = QHBoxLayout(status_row)
+        # Status banner (tinted by _refresh_status) above the token input card
+        self.status_banner = QFrame()
+        self.status_banner.setObjectName('statusBanner')
+        srl = QHBoxLayout(self.status_banner)
         srl.setContentsMargins(16, 10, 16, 10)
+        srl.setSpacing(10)
         self.status_dot = StatusDot()
         srl.addWidget(self.status_dot)
         self.config_status_lbl = QLabel('')
@@ -527,8 +655,9 @@ class CheatSlipsTokenDialog(QDialog):
         self.clear_btn = QPushButton(self.m.t('cheats.cheatslips.clearTokenBtn'))
         self.clear_btn.clicked.connect(self._on_clear_token)
         srl.addWidget(self.clear_btn)
-        token_card.add_row(status_row)
-        token_card.add_divider()
+        lay.addWidget(self.status_banner)
+
+        token_card = CardGroup()
 
         tok_row = QWidget()
         trl = QVBoxLayout(tok_row)
@@ -543,8 +672,8 @@ class CheatSlipsTokenDialog(QDialog):
         self.token_edit.setEchoMode(QLineEdit.Password)
         self.token_edit.setPlaceholderText(self.m.t('cheats.cheatslips.tokenPlaceholder'))
         tok_input_row.addWidget(self.token_edit, 1)
+        # Save stays secondary; Done is the sheet's primary action.
         self.save_btn = QPushButton(self.m.t('cheats.cheatslips.saveTokenBtn'))
-        self.save_btn.setObjectName('primary')
         self.save_btn.clicked.connect(self._on_save_token)
         tok_input_row.addWidget(self.save_btn)
         trl.addLayout(tok_input_row)
@@ -593,6 +722,7 @@ class CheatSlipsTokenDialog(QDialog):
         foot.addStretch(1)
         self.done_btn = QPushButton(self.m.t('free.done'))
         self.done_btn.setObjectName('creamPill')
+        self.done_btn.setDefault(True)
         self.done_btn.clicked.connect(self.accept)
         foot.addWidget(self.done_btn)
         lay.addLayout(foot)
@@ -619,6 +749,12 @@ class CheatSlipsTokenDialog(QDialog):
     def _refresh_status(self) -> None:
         configured = cheatslips.has_token()
         self.status_dot.set_color(style.GREEN if configured else style.NEUTRAL_DOT)
+        tint = 'rgba(64, 214, 120, 0.12)' if configured else 'rgba(255, 255, 255, 0.05)'
+        edge = 'rgba(64, 214, 120, 0.35)' if configured else 'rgba(255, 255, 255, 0.10)'
+        self.status_banner.setStyleSheet(
+            f'QFrame#statusBanner {{ background: {tint}; border: 1px solid {edge}; '
+            f'border-radius: {style.RADIUS_CARD}px; }}'
+        )
         self.config_status_lbl.setText(
             self.m.t('cheats.cheatslips.statusConfigured' if configured else 'cheats.cheatslips.statusNotConfigured')
         )
@@ -746,9 +882,8 @@ class CheatsDialog(QDialog):
         self.fast_bake_started = False
 
         self.setWindowTitle(f"{self.m.t('cheats.title')} · {game.name}")
-        self.setMinimumSize(680, 600)
-        style.ensure_app_theme()
-        self.setStyleSheet(style.STYLESHEET)
+        self.setFixedSize(640, 800)
+        self.setAcceptDrops(True)
 
         self.folder = feat.CheatFiles.cheats_dir(
             game.title_id,
@@ -773,28 +908,22 @@ class CheatsDialog(QDialog):
 
         self._fetchDone.connect(self._on_fetch_done)
 
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(24, 22, 24, 20)
-        lay.setSpacing(12)
+        lay = _sheet_layout(self)
 
-        head = QHBoxLayout()
-        title = QLabel(f"{self.m.t('cheats.title')} · {game.name}")
-        title.setStyleSheet('font-size: 20px; font-weight: 800;')
-        head.addWidget(title)
-        head.addStretch(1)
-
+        # Actions live under the list (Mac sheet order), built here so the
+        # fetch state refresh below can reach them.
+        actions = QHBoxLayout()
+        actions.setSpacing(10)
         self.fetch_btn = QPushButton(self.m.t('cheats.fetchOnline'))
         self.fetch_btn.clicked.connect(self._start_online_fetch)
-        head.addWidget(self.fetch_btn)
-
-        import_btn = QPushButton(self.m.t('cheats.import'))
-        import_btn.clicked.connect(self._import_cheats)
-        head.addWidget(import_btn)
-
-        open_btn = QPushButton(self.m.t('cheats.showFolder'))
-        open_btn.clicked.connect(self._open_folder)
-        head.addWidget(open_btn)
-        lay.addLayout(head)
+        actions.addWidget(self.fetch_btn)
+        self.import_btn = QPushButton(self.m.t('cheats.import'))
+        self.import_btn.clicked.connect(self._import_cheats)
+        actions.addWidget(self.import_btn)
+        self.open_folder_btn = QPushButton(self.m.t('cheats.showFolder'))
+        self.open_folder_btn.clicked.connect(self._open_folder)
+        actions.addWidget(self.open_folder_btn)
+        actions.addStretch(1)
 
         ios_note = QLabel(self.m.t('cheats.iosNote'))
         ios_note.setObjectName('muted')
@@ -928,6 +1057,17 @@ class CheatsDialog(QDialog):
         self.list_layout.setSpacing(12)
         self.scroll.setWidget(self.list_host)
         lay.addWidget(self.scroll, 1)
+
+        self.drop_hint_lbl = QLabel(self.m.t('cheats.dropHint'))
+        self.drop_hint_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.drop_hint_lbl.setStyleSheet(
+            f'color: {style.ACCENT}; background: rgba(255, 240, 214, 0.10); '
+            'border: 1px dashed rgba(255, 240, 214, 0.45); '
+            f'border-radius: {style.RADIUS_CARD}px; padding: 10px; font-weight: 700;'
+        )
+        self.drop_hint_lbl.hide()
+        lay.addWidget(self.drop_hint_lbl)
+        lay.addLayout(actions)
 
         # Windows-specific transfer guidance matching current ipa_kind
         self.win_hint_lbl = QLabel(self._win_transfer_hint())
@@ -1111,16 +1251,7 @@ class CheatsDialog(QDialog):
         if not files:
             self.overview_lbl.setText('')
             self._update_fast_bake_controls(curr_file=None, summary=cheats_mod.CheatCapabilitySummary())
-            empty = CardGroup()
-            r = QWidget()
-            rl = QHBoxLayout(r)
-            rl.setContentsMargins(18, 18, 18, 18)
-            lbl = QLabel(self.m.t('cheats.empty'))
-            lbl.setObjectName('muted')
-            lbl.setWordWrap(True)
-            rl.addWidget(lbl)
-            empty.add_row(r)
-            self.list_layout.addWidget(empty)
+            self.list_layout.addWidget(_empty_card(self.m.t('cheats.empty'), '✦'))
             self.list_layout.addStretch(1)
             return
 
@@ -1473,8 +1604,10 @@ class CheatsDialog(QDialog):
             '',
             'Cheat files (*.txt *.zip);;All files (*)',
         )
-        if not files:
-            return
+        if files:
+            self._import_paths(files)
+
+    def _import_paths(self, files: list[str]) -> None:
         cnt, rejected = feat.CheatFiles.import_paths(files, self.folder, self.game.title_id)
         if cnt > 0:
             self.status_lbl.setText(self.m.t('cheats.imported', cnt))
@@ -1489,9 +1622,44 @@ class CheatsDialog(QDialog):
         os.makedirs(self.folder, exist_ok=True)
         pu.reveal(self.folder)
 
+    # Drag and drop cheat files or folders anywhere on the sheet.
+    def dragEnterEvent(self, event) -> None:  # type: ignore[override]
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+            self.drop_hint_lbl.show()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, event) -> None:  # type: ignore[override]
+        self.drop_hint_lbl.hide()
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event) -> None:  # type: ignore[override]
+        self.drop_hint_lbl.hide()
+        paths = [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
+        paths = [p for p in paths if p]
+        if paths:
+            event.acceptProposedAction()
+            self._import_paths(paths)
+        else:
+            event.ignore()
+
 
 class OnboardingDialog(QDialog):
-    """First-run setup assistant mirroring OnboardingView.swift."""
+    """First-run setup assistant mirroring OnboardingView.swift.
+
+    Steps: 0 Welcome, 1 Platform, 2 background tools, 3 Keys, 4 Games, 5 Done.
+    """
+
+    STEP_NAME_KEYS = (
+        'onboarding.step.welcome',
+        'onboarding.step.platform',
+        'onboarding.step.xcode',
+        'onboarding.step.keys',
+        'onboarding.step.games',
+        'onboarding.step.done',
+    )
+    TOTAL_STEPS = 6
 
     def __init__(self, model: 'Model', parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1499,21 +1667,28 @@ class OnboardingDialog(QDialog):
         self.step = 0
         self._step1_sig: tuple | None = None
         self._step1_widgets: dict = {}
+        # Platform choice: iPhone unless the model target already says iPad.
+        target = str(getattr(model, 'target', '') or '').lower()
+        self._platform = 'ipad' if 'ipad' in target else 'iphone'
+        self._platform_cards: dict[str, QPushButton] = {}
+        self._keys_skipped = False
+        self._selected_game_ids: set[str] | None = None
         self.setWindowTitle(self.m.t('onboarding.welcome.title'))
-        self.setMinimumSize(640, 480)
-        self.resize(640, 560)
-        style.ensure_app_theme()
-        self.setStyleSheet(style.STYLESHEET)
+        self.setFixedSize(900, 680)
+        self.setAcceptDrops(True)
 
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(32, 28, 32, 24)
-        lay.setSpacing(16)
+        lay = _sheet_layout(self, spacing=16)
 
         top_row = QHBoxLayout()
+        self.wordmark = QLabel('NX2Apple')
+        self.wordmark.setStyleSheet(
+            f'color: {style.ACCENT}; font-size: 16px; font-weight: 800; letter-spacing: 0.4px;'
+        )
+        top_row.addWidget(self.wordmark)
+        top_row.addStretch(1)
         self.step_badge = QLabel('')
         self.step_badge.setObjectName('muted')
         top_row.addWidget(self.step_badge)
-        top_row.addStretch(1)
         self.task_pill = QLabel('')
         self.task_pill.setStyleSheet(
             f'color: {style.ACCENT}; background: rgba(255, 240, 214, 0.10); '
@@ -1591,12 +1766,21 @@ class OnboardingDialog(QDialog):
     def _clear_body(self) -> None:
         self._step1_sig = None
         self._step1_widgets = {}
-        while self.body_layout.count():
-            it = self.body_layout.takeAt(0)
-            w = it.widget()
+        self._platform_cards = {}
+
+        def _drop(item) -> None:
+            w = item.widget()
             if w is not None:
                 w.hide()
                 w.deleteLater()
+                return
+            layout = item.layout()
+            if layout is not None:
+                while layout.count():
+                    _drop(layout.takeAt(0))
+
+        while self.body_layout.count():
+            _drop(self.body_layout.takeAt(0))
 
     def _step1_row_meta(self, d, llvm_dep, any_busy: bool) -> tuple[str, str, str, str, str, int | None]:
         """Compute (dot_color, status_text, status_color, detail_text, detail_color, pct) for step 2."""
@@ -1623,13 +1807,19 @@ class OnboardingDialog(QDialog):
         return (dot, self.m.t('onboarding.failed'), '', detail, style.AMBER if detail else '', None)
 
     def _render_step(self) -> None:
-        self.step_badge.setText(self.m.t('onboarding.stepCount', self.step + 1, 4))
+        step = max(0, min(self.step, self.TOTAL_STEPS - 1))
+        self.step = step
+        self.step_badge.setText(
+            f"{self.m.t(self.STEP_NAME_KEYS[step])} · "
+            f"{self.m.t('onboarding.stepCount', step + 1, self.TOTAL_STEPS)}"
+        )
         self.back_btn.setVisible(self.step > 0)
+        self.later_btn.setVisible(self.step < self.TOTAL_STEPS - 1)
         any_busy = (
             any(getattr(d, 'installing', False) for d in self.m.deps)
             or bool(getattr(self.m, '_install_all_running', False))
         )
-        if self.step != 1:
+        if self.step != 2:
             self.task_pill.hide()
             self.overall_pct_lbl.hide()
             self.next_btn.setEnabled(True)
@@ -1674,6 +1864,24 @@ class OnboardingDialog(QDialog):
             self.body_layout.addWidget(grp)
 
         elif self.step == 1:
+            self._clear_body()
+            self.head_title.setText(self.m.t('onboarding.platform.title'))
+            self.head_note.setText(self.m.t('onboarding.platform.note'))
+            self.next_btn.setText(self.m.t('onboarding.continue'))
+            cards = QHBoxLayout()
+            cards.setSpacing(16)
+            self._platform_cards = {}
+            for key, label in (('iphone', 'iPhone'), ('ipad', 'iPad')):
+                card = QPushButton(label + '\n' + self.m.t('onboarding.platform.iphone'))
+                card.setCheckable(True)
+                card.setMinimumHeight(168)
+                card.clicked.connect(lambda _checked=False, k=key: self._choose_platform(k))
+                self._platform_cards[key] = card
+                cards.addWidget(card, 1)
+            self.body_layout.addLayout(cards)
+            self._refresh_platform_cards()
+
+        elif self.step == 2:
             self.head_title.setText(self.m.t('onboarding.background.title'))
             self.head_note.setText(self.m.t('dep.title'))
             self.next_btn.setText(self.m.t('onboarding.continue'))
@@ -1810,7 +2018,7 @@ class OnboardingDialog(QDialog):
 
             self._step1_widgets = {'rows': row_widgets, 'ibtn': ibtn}
 
-        elif self.step == 2:
+        elif self.step == 3:
             self._clear_body()
             self.head_title.setText(self.m.t('onboarding.keys.title'))
             self.head_note.setText(self.m.t('onboarding.keys.note'))
@@ -1822,14 +2030,35 @@ class OnboardingDialog(QDialog):
             rl.setContentsMargins(18, 14, 18, 14)
             parsed = feat.KeyCheck.load_keys(self.m.keys_path) if self.m.keys_path else None
             valid = bool(parsed and len(parsed.get('header_key', '')) == 64)
-            rl.addWidget(StatusDot(style.GREEN if valid else style.NEUTRAL_DOT))
+            rl.addWidget(StatusDot(style.GREEN if valid else (style.AMBER if self.m.keys_path else style.NEUTRAL_DOT)))
             col = QVBoxLayout()
-            kt = QLabel(self.m.t('onboarding.keys.valid') if valid else (self.m.t('onboarding.keys.invalid') if self.m.keys_path else self.m.t('onboarding.keys.empty')))
+            col.setSpacing(2)
+            if self._keys_skipped and not self.m.keys_path:
+                kt_text = self.m.t('onboarding.keys.skipped')
+            else:
+                kt_text = self.m.t('onboarding.keys.valid') if valid else (
+                    self.m.t('onboarding.keys.invalid') if self.m.keys_path else self.m.t('onboarding.keys.empty')
+                )
+            kt = QLabel(kt_text)
             kt.setObjectName('rowTitle')
             kn = QLabel(self.m.keys_path or self.m.t('data.notSelected'))
             kn.setObjectName('mono')
+            kn.setWordWrap(True)
             col.addWidget(kt)
             col.addWidget(kn)
+            if self.m.keys_path and not valid:
+                # Reason from what KeyCheck parsed: unreadable file, or a
+                # header_key that is missing or the wrong length.
+                if parsed is None:
+                    reason = self.m.t('onboarding.chooseFailed')
+                elif not parsed.get('header_key'):
+                    reason = self.m.t('onboarding.demo.keysFailure')
+                else:
+                    reason = self.m.t('onboarding.keys.invalid')
+                reason_lbl = QLabel(reason)
+                reason_lbl.setStyleSheet(f'color: {style.AMBER}; font-size: 12px;')
+                reason_lbl.setWordWrap(True)
+                col.addWidget(reason_lbl)
             rl.addLayout(col, 1)
             pick_btn = QPushButton(self.m.t('onboarding.choose'))
             pick_btn.clicked.connect(self._pick_keys)
@@ -1837,11 +2066,27 @@ class OnboardingDialog(QDialog):
             grp.add_row(r)
             self.body_layout.addWidget(grp)
 
-        elif self.step == 3:
+            drop_lbl = QLabel(self.m.t('onboarding.keys.drop'))
+            drop_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            drop_lbl.setStyleSheet(
+                f'color: {style.MUTED}; border: 1px dashed rgba(255, 255, 255, 0.22); '
+                f'border-radius: {style.RADIUS_CARD}px; padding: 18px; font-weight: 600;'
+            )
+            self.body_layout.addWidget(drop_lbl)
+
+            skip_row = QHBoxLayout()
+            skip_row.addStretch(1)
+            skip_btn = QPushButton(self.m.t('onboarding.keys.later'))
+            skip_btn.setObjectName('ghost')
+            skip_btn.clicked.connect(self._skip_keys)
+            skip_row.addWidget(skip_btn)
+            self.body_layout.addLayout(skip_row)
+
+        elif self.step == 4:
             self._clear_body()
             self.head_title.setText(self.m.t('onboarding.games.title'))
             self.head_note.setText(self.m.t('onboarding.games.note'))
-            self.next_btn.setText(self.m.t('onboarding.openLibrary'))
+            self.next_btn.setText(self.m.t('onboarding.continue'))
 
             grp = CardGroup()
             r = QWidget()
@@ -1862,6 +2107,57 @@ class OnboardingDialog(QDialog):
             rl.addWidget(pick_btn)
             grp.add_row(r)
             self.body_layout.addWidget(grp)
+            self._render_game_cards()
+
+        elif self.step == 5:
+            self._clear_body()
+            self.head_title.setText(self.m.t('onboarding.done.title'))
+            self.head_note.setText(self.m.t('onboarding.done.note'))
+            self.next_btn.setText(self.m.t('onboarding.openLibrary'))
+            check_row = QHBoxLayout()
+            check_row.addStretch(1)
+            check = QLabel('✓')
+            check.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            check.setFixedSize(76, 76)
+            check.setStyleSheet(
+                f'color: {style.ACCENT_INK}; background: {style.ACCENT}; '
+                'border-radius: 38px; font-size: 40px; font-weight: 800;'
+            )
+            check_row.addWidget(check)
+            check_row.addStretch(1)
+            self.body_layout.addLayout(check_row)
+            summary = CardGroup()
+            rows = [
+                ('iPad' if self._platform == 'ipad' else 'iPhone', self.m.t('onboarding.platform.iphone')),
+                (
+                    self.m.t('onboarding.keys.skipped') if self._keys_skipped and not self.m.keys_path
+                    else self.m.t('onboarding.keys.valid' if self.m.keys_path else 'onboarding.keys.empty'),
+                    self.m.keys_path or self.m.t('data.notSelected'),
+                ),
+                (
+                    self.m.t('onboarding.games.count', len(self.m.library.games)),
+                    self.m.library.games_folder or self.m.t('library.folderUnset'),
+                ),
+            ]
+            for idx, (row_title, row_note) in enumerate(rows):
+                if idx > 0:
+                    summary.add_divider()
+                r = QWidget()
+                rl = QHBoxLayout(r)
+                rl.setContentsMargins(18, 12, 18, 12)
+                rl.addWidget(StatusDot(style.GREEN))
+                col = QVBoxLayout()
+                col.setSpacing(2)
+                t_lbl = QLabel(row_title)
+                t_lbl.setObjectName('rowTitle')
+                n_lbl = QLabel(row_note)
+                n_lbl.setObjectName('mono')
+                n_lbl.setWordWrap(True)
+                col.addWidget(t_lbl)
+                col.addWidget(n_lbl)
+                rl.addLayout(col, 1)
+                summary.add_row(r)
+            self.body_layout.addWidget(summary)
 
         self.body_layout.addStretch(1)
         focus_fn = globals().get('install_keyboard_focus_filter')
@@ -1870,33 +2166,121 @@ class OnboardingDialog(QDialog):
         self._fit_dialog_height()
 
     def _fit_dialog_height(self) -> None:
-        if self.body_host.isVisible():
-            for i in range(self.body_layout.count()):
-                w = self.body_layout.itemAt(i).widget()
-                if w is not None:
-                    w.show()
-        self.body_layout.activate()
-        scr = self.screen() or QApplication.primaryScreen()
-        max_h = int(scr.availableGeometry().height() * 0.9) if scr is not None else 720
-        avail_w = max(self.body_host.width(), self.width() - 64, 520)
-        body_h = self.body_host.heightForWidth(avail_w)
-        if body_h <= 0:
-            body_h = self.body_host.sizeHint().height()
-        chrome_h = self.height() - self.body_scroll.height()
-        if chrome_h < 180:
-            chrome_h = 220
-        target_h = min(max_h, max(self.height(), chrome_h + body_h + 8))
-        if target_h > self.height() and target_h >= self.minimumHeight():
-            self.resize(self.width(), target_h)
-        elif self.height() > max_h and max_h >= self.minimumHeight():
-            self.resize(self.width(), max_h)
+        # Fixed 900x680 sheet like the Mac window; long steps scroll.
+        return
+
+    def _choose_platform(self, key: str) -> None:
+        self._platform = key
+        self._refresh_platform_cards()
+        settings_set = getattr(self.m, 'settings_set', None)
+        if callable(settings_set):
+            try:
+                settings_set('onboardingPlatform', key)
+            except Exception:
+                pass
+
+    def _refresh_platform_cards(self) -> None:
+        for key, card in self._platform_cards.items():
+            selected = key == self._platform
+            card.setChecked(selected)
+            edge = style.ACCENT if selected else 'rgba(255, 255, 255, 0.14)'
+            bg = 'rgba(255, 240, 214, 0.10)' if selected else style.CARD
+            card.setStyleSheet(
+                f'QPushButton {{ background: {bg}; color: {style.TEXT}; '
+                f'border: 2px solid {edge}; border-radius: {style.RADIUS_CARD}px; '
+                'font-size: 17px; font-weight: 700; padding: 24px; }'
+                f'QPushButton:hover {{ background: {style.CARD_HOVER}; }}'
+            )
+
+    def _skip_keys(self) -> None:
+        self._keys_skipped = True
+        self.step = 4
+        self._render_step()
+
+    def _render_game_cards(self) -> None:
+        games = list(self.m.library.games)
+        if self._selected_game_ids is None:
+            self._selected_game_ids = {g.title_id for g in games}
+        else:
+            self._selected_game_ids &= {g.title_id for g in games}
+        count_lbl = QLabel(
+            f"{self.m.t('onboarding.games.select')} · "
+            f"{len(self._selected_game_ids)} / {len(games)}"
+        )
+        count_lbl.setObjectName('muted')
+        self.body_layout.addWidget(count_lbl)
+        if not games:
+            self.body_layout.addWidget(_empty_card(self.m.t('onboarding.games.none'), '◇'))
+            return
+        shown = games[:24]
+        for start in range(0, len(shown), 2):
+            row = QHBoxLayout()
+            row.setSpacing(12)
+            for game in shown[start:start + 2]:
+                card = QPushButton(game.name + '\n' + game.title_id.upper())
+                card.setCheckable(True)
+                card.setMinimumHeight(64)
+                card.clicked.connect(
+                    lambda _checked=False, tid=game.title_id, btn=card: self._toggle_game_card(tid, btn)
+                )
+                self._style_game_card(card, game.title_id in self._selected_game_ids)
+                row.addWidget(card, 1)
+            if len(shown[start:start + 2]) == 1:
+                row.addStretch(1)
+            self.body_layout.addLayout(row)
+        if len(games) > len(shown):
+            more_lbl = QLabel(f'{len(shown)} / {len(games)}')
+            more_lbl.setObjectName('muted')
+            more_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.body_layout.addWidget(more_lbl)
+
+    def _style_game_card(self, card: QPushButton, selected: bool) -> None:
+        card.setChecked(selected)
+        edge = style.ACCENT if selected else 'rgba(255, 255, 255, 0.14)'
+        bg = 'rgba(255, 240, 214, 0.10)' if selected else style.CARD
+        card.setStyleSheet(
+            f'QPushButton {{ background: {bg}; color: {style.TEXT}; text-align: left; '
+            f'border: 2px solid {edge}; border-radius: {style.RADIUS_CARD}px; '
+            'font-size: 13px; font-weight: 600; padding: 12px 16px; }'
+            f'QPushButton:hover {{ background: {style.CARD_HOVER}; }}'
+        )
+
+    def _toggle_game_card(self, title_id: str, card: QPushButton) -> None:
+        # Selection is presentational here; it never gates Continue.
+        if self._selected_game_ids is None:
+            self._selected_game_ids = set()
+        if title_id in self._selected_game_ids:
+            self._selected_game_ids.discard(title_id)
+        else:
+            self._selected_game_ids.add(title_id)
+        self._style_game_card(card, title_id in self._selected_game_ids)
+
+    def _set_keys_path(self, path: str) -> None:
+        self._keys_skipped = False
+        self.m.keys_path = path
+        self.m.repoChanged.emit()
+        self._render_step()
 
     def _pick_keys(self) -> None:
         f, _ = QFileDialog.getOpenFileName(self, self.m.t('data.keys'), '', 'Keys (prod.keys *.keys *);;All files (*)')
         if f:
-            self.m.keys_path = f
-            self.m.repoChanged.emit()
-            self._render_step()
+            self._set_keys_path(f)
+
+    # Drop a prod.keys file on the Keys step.
+    def dragEnterEvent(self, event) -> None:  # type: ignore[override]
+        if self.step == 3 and event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event) -> None:  # type: ignore[override]
+        paths = [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
+        paths = [p for p in paths if p and os.path.isfile(p)]
+        if self.step == 3 and paths:
+            event.acceptProposedAction()
+            self._set_keys_path(paths[0])
+        else:
+            event.ignore()
 
     def _pick_games_folder(self) -> None:
         d = QFileDialog.getExistingDirectory(self, self.m.t('library.folderTitle'), self.m.library.games_folder or str(Path.home()))
@@ -1905,6 +2289,7 @@ class OnboardingDialog(QDialog):
             for g in self.m.library.games:
                 self.m.artwork.request_banner_async(g.title_id)
             self.m._emit_library_changed()
+            self._selected_game_ids = None
             self._render_step()
 
     def _prev_step(self) -> None:
@@ -1913,7 +2298,7 @@ class OnboardingDialog(QDialog):
             self._render_step()
 
     def _next_step(self) -> None:
-        if self.step < 3:
+        if self.step < self.TOTAL_STEPS - 1:
             self.step += 1
             self._render_step()
         else:
@@ -1942,8 +2327,6 @@ class DefenderPromptDialog(QDialog):
         body_key = 'defender.removePrompt.body' if is_remove else 'defender.prompt.body'
         self.setWindowTitle(self.m.t(title_key))
         self.setMinimumSize(620, 440)
-        style.ensure_app_theme()
-        self.setStyleSheet(style.STYLESHEET)
 
         if is_remove:
             rec_fn = getattr(self.m, 'defender_recorded_info', None)
@@ -1958,14 +2341,7 @@ class DefenderPromptDialog(QDialog):
         self.folders = list(folders)
         self.procs = list(procs)
 
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
-        lay.setSpacing(14)
-
-        title = QLabel(self.m.t(title_key))
-        title.setStyleSheet('font-size: 22px; font-weight: 800;')
-        title.setWordWrap(True)
-        lay.addWidget(title)
+        lay = _sheet_layout(self, spacing=14)
 
         body = QLabel(self.m.t(body_key))
         body.setObjectName('muted')
@@ -2120,24 +2496,14 @@ class DriveSelectDialog(QDialog):
 
         self.setWindowTitle(self.m.t('shell.selectGamesTitle'))
         self.setMinimumSize(620, 440)
-        style.ensure_app_theme()
-        self.setStyleSheet(style.STYLESHEET)
 
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(26, 24, 26, 20)
-        lay.setSpacing(14)
+        lay = _sheet_layout(self, spacing=14)
 
         head = QHBoxLayout()
-        head_col = QVBoxLayout()
-        head_col.setSpacing(4)
-        title = QLabel(self.m.t('shell.selectGamesTitle'))
-        title.setStyleSheet('font-size: 22px; font-weight: 800;')
         note = QLabel(self.m.t('shell.selectGamesDriveNote'))
         note.setObjectName('muted')
         note.setWordWrap(True)
-        head_col.addWidget(title)
-        head_col.addWidget(note)
-        head.addLayout(head_col, 1)
+        head.addWidget(note, 1)
 
         self.toggle_all_btn = QPushButton('')
         self.toggle_all_btn.clicked.connect(self._on_toggle_all)

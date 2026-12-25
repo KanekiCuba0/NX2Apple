@@ -1030,7 +1030,7 @@ if HAS_QT:
             ]
             dlg = OnboardingDialog(m)
             self.addCleanup(self._cleanup_qobjects, m, dlg)
-            dlg.step = 1
+            dlg.step = 2
             dlg._render_step()
             self.app.processEvents()
 

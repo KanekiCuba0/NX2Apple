@@ -2364,7 +2364,8 @@ class ParityWindowTests(unittest.TestCase):
 
         dlg = OnboardingDialog(m)
         self.addCleanup(self._delete, m, dlg)
-        dlg.next_btn.click()
+        dlg.next_btn.click()  # Welcome -> Platform
+        dlg.next_btn.click()  # Platform -> dependencies
         self.app.processEvents()
 
         self.assertTrue(dlg.next_btn.isEnabled())
@@ -2696,7 +2697,7 @@ class ParityWindowTests(unittest.TestCase):
             m.set_lang(Lang('zh'))
             dlg = OnboardingDialog(m)
             self.addCleanup(dlg.deleteLater)
-            dlg.step = 3
+            dlg.step = 4
             dlg._render_step()
             self.app.processEvents()
             self.assertEqual(dlg.body_layout.count(), 2)  # Games card + stretch only

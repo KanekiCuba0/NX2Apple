@@ -79,7 +79,7 @@ class AmiiboDialog(QDialog):
         self._search_text = ''
 
         self.setWindowTitle(f"{self.m.t('amiibo.title')} · {game.name}")
-        self.setMinimumSize(720, 620)
+        self.setFixedSize(660, 760)
         style.ensure_app_theme()
         self.setStyleSheet(style.STYLESHEET)
 
@@ -87,22 +87,15 @@ class AmiiboDialog(QDialog):
         self._pushDone.connect(self._on_push_done)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setContentsMargins(32, 24, 32, 24)
         lay.setSpacing(12)
 
-        # Header row
+        # Header row: native title only, subtitle plus actions here.
         head = QHBoxLayout()
-        head_col = QVBoxLayout()
-        head_col.setSpacing(2)
-        title_lbl = QLabel(f"{self.m.t('amiibo.title')} · {game.name}")
-        title_lbl.setStyleSheet('font-size: 20px; font-weight: 800;')
-        head_col.addWidget(title_lbl)
-
         sub_lbl = QLabel(self.m.t('amiibo.subtitle'))
         sub_lbl.setObjectName('muted')
         sub_lbl.setWordWrap(True)
-        head_col.addWidget(sub_lbl)
-        head.addLayout(head_col, 1)
+        head.addWidget(sub_lbl, 1)
 
         self.refresh_btn = QPushButton(self.m.t('amiibo.refresh'))
         self.refresh_btn.clicked.connect(lambda _=False: self.load_catalog_async(force_refresh=True))
@@ -169,6 +162,12 @@ class AmiiboDialog(QDialog):
         self.status_lbl.setWordWrap(True)
         lay.addWidget(self.status_lbl)
 
+        self.cap_notice_lbl = QLabel('')
+        self.cap_notice_lbl.setObjectName('muted')
+        self.cap_notice_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.cap_notice_lbl.hide()
+        lay.addWidget(self.cap_notice_lbl)
+
         # Scrollable list area
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -183,8 +182,8 @@ class AmiiboDialog(QDialog):
         foot = QHBoxLayout()
         foot.setSpacing(10)
 
+        # Generate stays secondary; Done is the sheet's primary action.
         self.generate_btn = QPushButton(self.m.t('amiibo.generateSelected'))
-        self.generate_btn.setObjectName('primary')
         self.generate_btn.clicked.connect(self._generate_selected)
         foot.addWidget(self.generate_btn)
 
@@ -196,6 +195,7 @@ class AmiiboDialog(QDialog):
 
         done_btn = QPushButton(self.m.t('amiibo.done'))
         done_btn.setObjectName('creamPill')
+        done_btn.setDefault(True)
         done_btn.clicked.connect(self.accept)
         foot.addWidget(done_btn)
         lay.addLayout(foot)
@@ -324,6 +324,7 @@ class AmiiboDialog(QDialog):
                 w.deleteLater()
 
     def _render_list(self) -> None:
+        self.cap_notice_lbl.hide()
         self._clear_list()
         if self._filter_mode == _FILTER_LOCAL:
             self._render_local_rows()
@@ -335,14 +336,45 @@ class AmiiboDialog(QDialog):
     def _render_empty_card(self, message: str) -> None:
         card = CardGroup()
         row = QWidget()
-        rl = QHBoxLayout(row)
-        rl.setContentsMargins(18, 20, 18, 20)
+        col = QVBoxLayout(row)
+        col.setContentsMargins(18, 28, 18, 28)
+        col.setSpacing(10)
+        icon = QLabel('◎')
+        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon.setFixedSize(52, 52)
+        icon.setStyleSheet(
+            f'color: {style.ACCENT}; background: rgba(255, 240, 214, 0.10); '
+            'border: 1px solid rgba(255, 240, 214, 0.24); border-radius: 26px; '
+            'font-size: 24px; font-weight: 600;'
+        )
+        icon_row = QHBoxLayout()
+        icon_row.addStretch(1)
+        icon_row.addWidget(icon)
+        icon_row.addStretch(1)
+        col.addLayout(icon_row)
         lbl = QLabel(message)
         lbl.setObjectName('muted')
         lbl.setWordWrap(True)
-        rl.addWidget(lbl)
+        lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        col.addWidget(lbl)
         card.add_row(row)
         self.list_layout.addWidget(card)
+
+    def _ready_badge(self) -> QLabel:
+        badge = QLabel(self.m.t('amiibo.readyBadge'))
+        badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        badge.setStyleSheet(
+            f'color: {style.ACCENT_INK}; background: {style.ACCENT}; '
+            f'font-weight: 700; font-size: 9pt; padding: 2px 8px; '
+            f'border-radius: {style.RADIUS_CHIP}px;'
+        )
+        return badge
+
+    def _id_label(self, id_hex: str) -> QLabel:
+        lbl = QLabel(id_hex)
+        lbl.setObjectName('mono')
+        lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        return lbl
 
     def _render_catalog_rows(self) -> None:
         source = self._compatible_entries if self._filter_mode == _FILTER_COMPATIBLE else self._all_entries
@@ -374,19 +406,16 @@ class AmiiboDialog(QDialog):
 
             col = QVBoxLayout()
             col.setSpacing(2)
-            top = QHBoxLayout()
-            top.setSpacing(8)
             name_lbl = QLabel(entry.name)
             name_lbl.setObjectName('rowTitle')
-            top.addWidget(name_lbl)
+            col.addWidget(name_lbl)
 
             meta_parts = [p for p in (entry.amiibo_series or entry.game_series, entry.amiibo_type) if p]
             if meta_parts:
                 meta_lbl = QLabel(' · '.join(meta_parts))
                 meta_lbl.setObjectName('muted')
-                top.addWidget(meta_lbl)
-            top.addStretch(1)
-            col.addLayout(top)
+                meta_lbl.setWordWrap(True)
+                col.addWidget(meta_lbl)
 
             if entry.usage:
                 usage_lbl = QLabel(f"{self.m.t('amiibo.usage')}: {entry.usage}")
@@ -396,17 +425,24 @@ class AmiiboDialog(QDialog):
 
             rl.addLayout(col, 1)
 
+            right = QVBoxLayout()
+            right.setSpacing(4)
             if entry.id_hex in self._local_by_id:
-                badge = QLabel(self.m.t('amiibo.readyBadge'))
-                badge.setStyleSheet(
-                    f'color: {style.GREEN}; font-weight: 700; font-size: 9pt; '
-                    f'padding: 2px 8px; border: 1px solid {style.GREEN}; border-radius: {style.RADIUS_CHIP}px;'
-                )
-                rl.addWidget(badge)
+                badge_row = QHBoxLayout()
+                badge_row.addStretch(1)
+                badge_row.addWidget(self._ready_badge())
+                right.addLayout(badge_row)
+            right.addWidget(self._id_label(entry.id_hex))
+            rl.addLayout(right)
 
             card.add_row(row)
 
         self.list_layout.addWidget(card)
+        if len(matched) > _MAX_RENDERED_ROWS:
+            self.cap_notice_lbl.setText(f'{_MAX_RENDERED_ROWS} / {len(matched)}')
+            self.cap_notice_lbl.show()
+        else:
+            self.cap_notice_lbl.hide()
 
     def _render_local_rows(self) -> None:
         q = self._search_text
@@ -436,7 +472,7 @@ class AmiiboDialog(QDialog):
             name_lbl.setObjectName('rowTitle')
             col.addWidget(name_lbl)
 
-            detail_lbl = QLabel(f'{item.filename} · {item.size} B · {item.id_hex}')
+            detail_lbl = QLabel(f'{item.filename} · {item.size} B')
             detail_lbl.setObjectName('mono')
             col.addWidget(detail_lbl)
 
@@ -448,12 +484,14 @@ class AmiiboDialog(QDialog):
 
             rl.addLayout(col, 1)
 
-            badge = QLabel(self.m.t('amiibo.readyBadge'))
-            badge.setStyleSheet(
-                f'color: {style.GREEN}; font-weight: 700; font-size: 9pt; '
-                f'padding: 2px 8px; border: 1px solid {style.GREEN}; border-radius: {style.RADIUS_CHIP}px;'
-            )
-            rl.addWidget(badge)
+            right = QVBoxLayout()
+            right.setSpacing(4)
+            badge_row = QHBoxLayout()
+            badge_row.addStretch(1)
+            badge_row.addWidget(self._ready_badge())
+            right.addLayout(badge_row)
+            right.addWidget(self._id_label(item.id_hex))
+            rl.addLayout(right)
 
             rm_btn = QPushButton(self.m.t('amiibo.remove'))
             rm_btn.clicked.connect(lambda _=False, fname=item.filename: self._remove_local_file(fname))

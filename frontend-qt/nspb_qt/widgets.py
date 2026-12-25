@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFrame,
+    QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -44,6 +45,19 @@ except ImportError:  # pragma: no cover - headless stub environments
     shiboken6 = None  # type: ignore[assignment]
 
 from . import style
+
+
+def apply_float_shadow(widget: QWidget) -> None:
+    """Deep shadow for floating popovers/menus (LauncherPalette.dropdownShadow:
+    black 0.5, Swift radius 18, y 6; Qt blurRadius is roughly twice Swift's radius)."""
+    if widget.graphicsEffect() is not None:
+        return
+    shadow = QGraphicsDropShadowEffect(widget)
+    shadow.setBlurRadius(36.0)
+    shadow.setOffset(0.0, 6.0)
+    shadow.setColor(QColor(0, 0, 0, 128))
+    widget.setGraphicsEffect(shadow)
+
 
 _KEYBOARD_FOCUS_REASONS = (
     Qt.TabFocusReason,
@@ -391,6 +405,12 @@ class LauncherComboBox(QComboBox):
         self.update()
         super().mousePressEvent(event)
 
+    def showPopup(self) -> None:
+        super().showPopup()
+        popup = self.view().parentWidget()
+        if popup is not None and popup is not self:
+            apply_float_shadow(popup)
+
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
         p = QPainter(self)
@@ -606,10 +626,10 @@ class LauncherSegmented(QWidget):
     """Capsule segmented control matching SwiftUI's LauncherSegmented (cream active pill + keyboard focus)."""
 
     changed = Signal(str)
-    _VISUAL_H = 40
-    _RING = 2.0
-    _PAD = 4.0
-    _GAP = 6.0
+    _VISUAL_H = 36  # control.height; pill is height-6 inside padding 3 (LauncherSegmented)
+    _RING = 0.0
+    _PAD = 3.0
+    _GAP = 2.0
 
     def __init__(
         self,
@@ -841,8 +861,9 @@ class LauncherSegmented(QWidget):
             max(1.0, self.width() - (self._RING + 0.5) * 2.0),
             max(1.0, visual_h - (self._RING + 0.5) * 2.0),
         )
-        p.setPen(QPen(QColor(255, 255, 255, 24), 1.0))
-        p.setBrush(QColor(255, 255, 255, 13))
+        # segmentTrack #242427 + segmentTrackBorder white 8%
+        p.setPen(QPen(QColor(255, 255, 255, 20), 1.0))
+        p.setBrush(QColor(style.SEGMENT_TRACK))
         p.drawRoundedRect(outer, outer.height() / 2.0, outer.height() / 2.0)
 
         for key, label, r in self._segment_rects():
@@ -858,11 +879,11 @@ class LauncherSegmented(QWidget):
                 p.setPen(QColor(style.ACCENT_INK))
             elif hovered:
                 p.setPen(Qt.NoPen)
-                p.setBrush(QColor(255, 255, 255, 24))
+                p.setBrush(QColor(255, 255, 255, 15))
                 p.drawRoundedRect(r, r.height() / 2.0, r.height() / 2.0)
-                p.setPen(QColor(255, 255, 255, 240))
+                p.setPen(QColor(style.TEXT))
             else:
-                p.setPen(QColor(255, 255, 255, 195))
+                p.setPen(QColor(style.SEGMENT_TEXT if self.isEnabled() else style.FAINT))
             fm = QFontMetrics(f)
             elided = fm.elidedText(label, Qt.ElideRight, max(12, int(r.width()) - 10))
             p.drawText(r, Qt.AlignCenter, elided)
@@ -957,19 +978,10 @@ def make_divider() -> QFrame:
     return d
 
 
-def _fallback_gradient_colors(title_id: str) -> tuple[QColor, QColor]:
-    h = 0
-    for ch in (title_id or '0100'):
-        h = (h * 31 + ord(ch)) & 0xFFFFFFFF
-    palettes = [
-        (QColor('#1e293b'), QColor('#0f172a')),
-        (QColor('#31102f'), QColor('#13071e')),
-        (QColor('#14332a'), QColor('#091914')),
-        (QColor('#3b2314'), QColor('#1a0f08')),
-        (QColor('#1f243d'), QColor('#0c0e1a')),
-        (QColor('#2d1b36'), QColor('#120b18')),
-    ]
-    return palettes[h % len(palettes)]
+def _fallback_gradient_colors(title_id: str = '') -> tuple[QColor, QColor]:
+    """No-artwork fallback: surface fading to the page background (LibraryGameCard
+    paints LauncherPalette.surface under a muted symbol, never initials)."""
+    return QColor(style.SURFACE), QColor(style.BG)
 
 
 class HeroBannerWidget(QWidget):
@@ -1045,11 +1057,11 @@ class HeroBannerWidget(QWidget):
         self.title_lbl.setStyleSheet('font-size: 38pt; font-weight: 800; color: #ffffff; letter-spacing: -1px;')
         lay.addWidget(self.title_lbl)
 
-        # Subtitle (Title ID / output note)
+        # Subtitle (Title ID / output path) is kept for callers/tests but never shown:
+        # the Mac hero has no mono subtitle under the title.
         self.sub_lbl = QLabel('')
         self.sub_lbl.setObjectName('mono')
-        self.sub_lbl.setStyleSheet('font-size: 9pt; color: rgba(255,255,255,0.62);')
-        lay.addWidget(self.sub_lbl)
+        self.sub_lbl.hide()
 
         self.refresh_note_lbl = QLabel('')
         self.refresh_note_lbl.setObjectName('muted')
@@ -1069,9 +1081,11 @@ class HeroBannerWidget(QWidget):
         self.primary_btn.setCursor(Qt.PointingHandCursor)
         self.primary_btn.clicked.connect(self.primaryClicked.emit)
 
+        # Manage is a circular ellipsis-only button (ellipsis.circle on Mac)
         self.manage_btn = QPushButton('⋯')
         self.manage_btn.setObjectName('heroSecondary')
-        self.manage_btn.setFixedHeight(44)
+        self.manage_btn.setFixedSize(36, 36)
+        self.manage_btn.setStyleSheet('font-size: 16pt; font-weight: 400; padding: 0px;')
         self.manage_btn.setCursor(Qt.PointingHandCursor)
         self.manage_btn.clicked.connect(lambda: self.manageClicked.emit(self.manage_btn))
 
@@ -1110,7 +1124,9 @@ class HeroBannerWidget(QWidget):
         self.dot.set_color(status_color)
         self.primary_btn.setText(primary_label)
         self.primary_btn.setEnabled(primary_enabled)
-        self.manage_btn.setText(f'⋯  {manage_label}')
+        self.manage_btn.setText('⋯')
+        self.manage_btn.setToolTip(manage_label)
+        self.manage_btn.setAccessibleName(manage_label)
         self.sw2_badge.setText(switch2_label)
         self.sw2_badge.setVisible(is_switch2)
 
@@ -1162,19 +1178,6 @@ class HeroBannerWidget(QWidget):
             bg.setColorAt(0.0, c1)
             bg.setColorAt(1.0, c2)
             p.fillRect(rect, bg)
-            if self._title_text:
-                p.save()
-                f = QFont(self.font())
-                f.setPixelSize(160)
-                f.setBold(True)
-                p.setFont(f)
-                p.setPen(QColor(255, 255, 255, 14))
-                p.drawText(
-                    QRectF(w * 0.45, 10, w * 0.5, h - 20),
-                    Qt.AlignRight | Qt.AlignVCenter,
-                    self._title_text[:2].upper(),
-                )
-                p.restore()
         p.restore()
 
         # Vertical gradient (fades cleanly to zero luminance at bottom edge without a 1px seam)
@@ -1194,16 +1197,21 @@ class HeroBannerWidget(QWidget):
 
 
 class GameCardWidget(QWidget):
-    """16:9 game card in the Collection strip with hover/press overlays and keyboard focus ring."""
+    """Game card in the Collection strip (LibraryGameCard on Mac): artwork at aspect 1.8
+    with radius 5, a status chip top-leading, and muted art/title until hover/selection
+    when the game is not built (LibraryArtworkTone)."""
 
     clicked = Signal(str)
     doubleClicked = Signal(str)
     navigateRequested = Signal(str, int)
 
     CARD_W = 232
-    ART_H = 128
-    TOTAL_H = 166
-    _INSET = 5.0
+    _INSET = 6.0  # LibraryCardLayout.inset
+    ART_W = CARD_W - 12
+    ART_H = round(ART_W / 1.8)  # LibraryCardLayout.aspect
+    TOTAL_H = ART_H + 36
+    _ART_RADIUS = 5.0  # LibraryCardLayout.radius
+    _CHIP_INSET = 8.0  # interaction.chipInset
 
     def __init__(
         self,
@@ -1215,6 +1223,14 @@ class GameCardWidget(QWidget):
         is_switch2: bool = False,
         switch2_label: str = 'Switch 2',
         parent: QWidget | None = None,
+        *,
+        status_text: str = '',
+        status_kind: str = '',
+        built: bool | None = None,
+        building: bool = False,
+        queued: bool = False,
+        has_ios: bool = False,
+        missing: bool = False,
     ) -> None:
         super().__init__(parent)
         self.title_id = title_id
@@ -1223,6 +1239,14 @@ class GameCardWidget(QWidget):
         self.dot_color = dot_color
         self.is_switch2 = is_switch2
         self.switch2_label = switch2_label
+        # Built-ness: explicit flag wins, else infer from the dot the caller already
+        # passes (green = has a build, neutral = not built; see ui.py strip rebuild).
+        self.built = (dot_color.lower() == style.GREEN.lower()) if built is None else bool(built)
+        self.building = bool(building)
+        self.queued = bool(queued)
+        self.has_ios = bool(has_ios)
+        self.missing = bool(missing)
+        self.status_text, self._chip_color = self._resolve_chip(status_text, status_kind)
         self._hovered = False
         self._pressed = False
         self._show_focus_ring = False
@@ -1231,10 +1255,54 @@ class GameCardWidget(QWidget):
             pm = QPixmap(image_path)
             if not pm.isNull():
                 self._pixmap = pm
+        self._fallback_icon = (
+            None if self._pixmap is not None
+            else render_svg_pixmap(svg_gamepad(style.MUTED), 30)
+        )
         self.setFixedSize(self.CARD_W, self.TOTAL_H)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAccessibleName(title)
+        if self.status_text:
+            self.setAccessibleDescription(self.status_text)
+
+    def _resolve_chip(self, status_text: str, status_kind: str) -> tuple[str, str]:
+        """Chip text + colour, mirroring LibraryArtworkState.chipKey/color: attention
+        states are amber, building/queued and iOS-only are neutral text colour."""
+        kind = (status_kind or '').strip().lower()
+        if not kind:
+            if self.building:
+                kind = 'building'
+            elif self.queued:
+                kind = 'queued'
+            elif self.missing:
+                kind = 'missing'
+            elif not self.built and not self.has_ios:
+                kind = 'notbuilt'
+            elif self.has_ios and not self.built:
+                kind = 'ios'
+            elif self.has_ios and self.built:
+                kind = 'both'
+        labels = {
+            'notbuilt': 'Not Built',
+            'building': 'Building',
+            'queued': 'Queued',
+            'missing': 'Missing Data',
+            'ios': 'iOS Only',
+            'both': 'Mac/iOS',
+        }
+        text = status_text or labels.get(kind, '')
+        if not text:
+            return '', style.TEXT
+        neutral = kind in ('building', 'queued', 'ios', 'both')
+        return text, (style.TEXT if neutral else style.AMBER)
+
+    @property
+    def _muted(self) -> bool:
+        """Art/title dimmed while the game needs attention (not built / missing),
+        restored on hover or selection (LibraryArtworkTone, monochrome state)."""
+        needs_attention = (not self.built and not self.has_ios) or self.missing
+        return needs_attention and not (self._hovered or self.selected)
 
     def focusInEvent(self, event) -> None:
         self._show_focus_ring = event.reason() in _KEYBOARD_FOCUS_REASONS
@@ -1301,17 +1369,54 @@ class GameCardWidget(QWidget):
             return
         super().keyPressEvent(event)
 
+    def _draw_chip(self, p: QPainter, art_rect: QRectF) -> None:
+        """ArtworkStatusChip: black capsule, 1px coloured stroke, 7px dot, 11px semibold."""
+        if not self.status_text:
+            return
+        f = QFont(self.font())
+        f.setPixelSize(11)
+        f.setBold(True)
+        p.setFont(f)
+        fm = QFontMetrics(f)
+        text_w = fm.horizontalAdvance(self.status_text)
+        chip_w = 8 + 7 + 6 + text_w + 8
+        chip = QRectF(
+            art_rect.left() + self._CHIP_INSET,
+            art_rect.top() + self._CHIP_INSET,
+            chip_w,
+            11 + 8,
+        )
+        p.setBrush(QColor(0, 0, 0))
+        p.setPen(QPen(QColor(self._chip_color), 1.0))
+        p.drawRoundedRect(chip, chip.height() / 2.0, chip.height() / 2.0)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(self._chip_color))
+        p.drawEllipse(QRectF(chip.left() + 8, chip.center().y() - 3.5, 7, 7))
+        p.setPen(QColor(self._chip_color))
+        p.drawText(
+            QRectF(chip.left() + 21, chip.top(), text_w + 2, chip.height()),
+            Qt.AlignLeft | Qt.AlignVCenter,
+            self.status_text,
+        )
+
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
 
-        art_rect = QRectF(self._INSET, self._INSET, self.CARD_W - self._INSET * 2.0, self.ART_H)
+        art_rect = QRectF(self._INSET, self._INSET, float(self.ART_W), float(self.ART_H))
         path = QPainterPath()
-        path.addRoundedRect(art_rect, float(style.RADIUS_CARD), float(style.RADIUS_CARD))
+        path.addRoundedRect(art_rect, self._ART_RADIUS, self._ART_RADIUS)
+
+        # Surface under the art: muted art blends into it at 50% opacity.
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(style.SURFACE))
+        p.drawRoundedRect(art_rect, self._ART_RADIUS, self._ART_RADIUS)
 
         p.save()
         p.setClipPath(path)
+        if self._muted:
+            p.setOpacity(0.50)  # LibraryArtworkTone.mutedArtworkOpacity
         if self._pixmap and not self._pixmap.isNull():
             pw, ph = float(self._pixmap.width()), float(self._pixmap.height())
             scale = max(art_rect.width() / max(1.0, pw), art_rect.height() / max(1.0, ph))
@@ -1325,16 +1430,16 @@ class GameCardWidget(QWidget):
             grad.setColorAt(0.0, c1)
             grad.setColorAt(1.0, c2)
             p.fillRect(art_rect, grad)
-            f = QFont(self.font())
-            f.setPixelSize(15)
-            f.setBold(True)
-            p.setFont(f)
-            p.setPen(QColor(255, 255, 255, 210))
-            p.drawText(
-                art_rect.adjusted(14, 14, -14, -14),
-                Qt.AlignBottom | Qt.AlignLeft | Qt.TextWordWrap,
-                self.title,
-            )
+            if self._fallback_icon is not None:
+                icon = self._fallback_icon
+                dpr = icon.devicePixelRatio() or 1.0
+                iw, ih = icon.width() / dpr, icon.height() / dpr
+                p.drawPixmap(
+                    QRectF(art_rect.center().x() - iw / 2.0, art_rect.center().y() - ih / 2.0, iw, ih),
+                    icon,
+                    QRectF(0, 0, icon.width(), icon.height()),
+                )
+        p.setOpacity(1.0)
 
         # Pointer interaction overlays (tokens.json: hoverOverlay 0.06, pressedOverlay 0.12)
         if self._pressed:
@@ -1342,14 +1447,10 @@ class GameCardWidget(QWidget):
         elif self._hovered:
             p.fillRect(art_rect, QColor(255, 255, 255, 15))
 
-        # Top-right status dot pill
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(0, 0, 0, 150))
-        p.drawEllipse(QRectF(art_rect.right() - 22, art_rect.top() + 8, 14, 14))
-        p.setBrush(QColor(self.dot_color))
-        p.drawEllipse(QRectF(art_rect.right() - 19, art_rect.top() + 11, 8, 8))
+        # Status chip, top-leading (above the clip on Mac, same inset here)
+        self._draw_chip(p, art_rect)
 
-        # Top-left Switch 2 badge if applicable
+        # Top-trailing Switch 2 badge if applicable
         if self.is_switch2:
             f = QFont(self.font())
             f.setPixelSize(10)
@@ -1357,15 +1458,15 @@ class GameCardWidget(QWidget):
             p.setFont(f)
             fm = QFontMetrics(f)
             bw = fm.horizontalAdvance(self.switch2_label) + 12
-            brect = QRectF(art_rect.left() + 8, art_rect.top() + 8, bw, 18)
-            p.setBrush(QColor(13, 13, 15, 200))
+            brect = QRectF(art_rect.right() - self._CHIP_INSET - bw, art_rect.top() + self._CHIP_INSET, bw, 18)
+            p.setBrush(QColor(0, 0, 0))
             p.setPen(QPen(QColor(style.ACCENT), 1.0))
-            p.drawRoundedRect(brect, float(style.RADIUS_CHIP), float(style.RADIUS_CHIP))
+            p.drawRoundedRect(brect, brect.height() / 2.0, brect.height() / 2.0)
             p.setPen(QColor(style.ACCENT))
             p.drawText(brect, Qt.AlignCenter, self.switch2_label)
         p.restore()
 
-        # Selection / hover border around artwork
+        # Selection ring / hairline around artwork (dsCardArt)
         if self.selected:
             p.setPen(QPen(QColor(style.ACCENT), 2.0))
         elif self._hovered:
@@ -1373,21 +1474,24 @@ class GameCardWidget(QWidget):
         else:
             p.setPen(QPen(QColor(255, 255, 255, 24), 1.0))
         p.setBrush(Qt.NoBrush)
-        p.drawRoundedRect(art_rect, float(style.RADIUS_CARD), float(style.RADIUS_CARD))
+        p.drawRoundedRect(art_rect, self._ART_RADIUS, self._ART_RADIUS)
 
-        # Keyboard focus ring with 3px gap outside artwork (tokens.json focusRing 2px / focusRingGap 3px)
+        # Keyboard focus ring with 3px gap outside artwork (tokens.json focusRing/focusRingGap)
         if self.hasFocus() and self._show_focus_ring:
             ring_rect = art_rect.adjusted(-3.0, -3.0, 3.0, 3.0)
             p.setPen(QPen(QColor(style.ACCENT), 2.0))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(ring_rect, float(style.RADIUS_CARD) + 3.0, float(style.RADIUS_CARD) + 3.0)
+            p.drawRoundedRect(ring_rect, self._ART_RADIUS + 3.0, self._ART_RADIUS + 3.0)
 
-        # Title below art (no redundant bottom selection bar)
+        # Title below art; muted title at 52% until hover/selection
         f = QFont(self.font())
-        f.setPointSizeF(9.0)
-        f.setBold(self.selected)
+        f.setPointSizeF(10.5)
+        f.setBold(True)
         p.setFont(f)
-        p.setPen(QColor('#ffffff') if (self.selected or self._hovered) else QColor(255, 255, 255, 180))
+        title_color = QColor(style.TEXT)
+        if self._muted:
+            title_color.setAlphaF(0.52)  # LibraryArtworkTone.mutedTitleOpacity
+        p.setPen(title_color)
         fm = QFontMetrics(f)
         elided = fm.elidedText(self.title, Qt.ElideRight, int(art_rect.width()))
         text_rect = QRectF(self._INSET, art_rect.bottom() + 8.0, art_rect.width(), 20.0)
@@ -1508,6 +1612,16 @@ class DropOverlayWidget(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         p.fillRect(self.rect(), QColor(0, 0, 0, 185))
         box = QRectF(self.rect()).adjusted(36, 36, -36, -36)
+        # Floating box shadow (dropdownShadow black 0.5, radius 18, y 6), painted
+        # as fading offset copies since the overlay itself is full-window.
+        p.setPen(Qt.NoPen)
+        for i in range(6, 0, -1):
+            p.setBrush(QColor(0, 0, 0, 14))
+            p.drawRoundedRect(
+                box.adjusted(-i * 3.0, -i * 3.0 + 6.0, i * 3.0, i * 3.0 + 6.0),
+                float(style.RADIUS_SHEET) + i * 3.0,
+                float(style.RADIUS_SHEET) + i * 3.0,
+            )
         pen = QPen(QColor(style.ACCENT), 2.0, Qt.DashLine)
         p.setPen(pen)
         p.setBrush(QColor(26, 26, 28, 215))
