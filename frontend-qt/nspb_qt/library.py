@@ -426,15 +426,50 @@ def reveal_ipa_path(*, ipa_kind: str, shell_cache: str, out_dir: str, build_key:
     return ''
 
 
+_SITE_TOKEN_RE = re.compile(
+    r'(?:^|[\s._-])(?:www\.)?[A-Za-z0-9-]+\.(?:com|net|org|io|gg|to|me|info|site|xyz)(?=$|[\s._-])',
+    re.IGNORECASE)
+
+
 def clean_game_name(filename: str) -> str:
     stem = os.path.splitext(os.path.basename(filename))[0]
     s = _BRACKET_TAG_RE.sub('', stem)
     s = _PAREN_TAG_RE.sub('', s)
+    s = _SITE_TOKEN_RE.sub(' ', s)
     s = _BARE_TID_TOKEN_RE.sub(' ', s)
     s = _BARE_VER_TOKEN_RE.sub(' ', s)
     s = _KIND_SUFFIX_RE.sub('', s)
     s = re.sub(r'\s+', ' ', s.replace('_', ' ')).strip(' -._')
+    # File names lose apostrophes: "It s About Time" reads as the real title.
+    s = re.sub(r'\bIt s\b', "It's", s)
+    s = re.sub(r"\bDon t\b", "Don't", s)
     return s or stem
+
+
+_ARTWORK_EXTS = ('.png', '.jpg', '.jpeg', '.webp')
+
+
+def sibling_artwork_path(path: str) -> str:
+    """Cover image sitting next to the game file/folder, if any.
+
+    Switch 2 .nup packages carry no icon the launcher can read before a
+    build, so a same-stem image (or cover/icon/banner/poster/folder art in
+    the same folder) is the detected photo; the manual picker covers the
+    rest."""
+    if not path:
+        return ''
+    p = Path(path)
+    folder = p if p.is_dir() else p.parent
+    if not folder.is_dir():
+        return ''
+    stems = [p.stem] if not p.is_dir() else [p.name]
+    stems += ['cover', 'icon', 'banner', 'poster', 'folder', 'artwork', 'boxart']
+    for stem in stems:
+        for ext in _ARTWORK_EXTS:
+            cand = folder / f'{stem}{ext}'
+            if cand.is_file():
+                return str(cand)
+    return ''
 
 
 def extract_title_id(path: str, keys_path: str = '') -> str | None:

@@ -825,6 +825,31 @@ class Model(QObject):
                 return self.t('queue.cannotStart')
         return None
 
+    def reset_build_form(self) -> bool:
+        """Empty the new-build form (Alex: entering Builds always starts
+        blank). Only prod.keys and general settings survive; the library,
+        finished builds and the queue are untouched. A running build is
+        never cleared."""
+        if self.running:
+            return False
+        self.base_path = ''
+        self.update_path = ''
+        self.dlc_paths = []
+        self.game_folder = None
+        self.game_folder_problem = ''
+        self.game_dir = ''
+        self.out_dir = ''
+        self.ipa_path = ''
+        self.archive_path = ''
+        self.mac_app_path = ''
+        self.effective_work_dir = ''
+        self.failure = None
+        self.stages = []
+        self.total_stages = 0
+        self.repoChanged.emit()
+        self.stagesChanged.emit()
+        return True
+
     def load_game_from_library(self, game: lib.LibraryGame) -> None:
         base = (game.inputs.get('base') or [''])[0]
         if base and inputs.is_game_folder_candidate(base):

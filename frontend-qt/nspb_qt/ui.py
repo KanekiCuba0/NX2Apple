@@ -256,6 +256,8 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(style.STYLESHEET)
 
         self._current_page = 'library'
+        self._keep_build_form_once = False
+        self._banner_requested: set[str] = set()
         self._last_main_page = 'library'
         self._failed = False
         self._stopping = False
@@ -659,7 +661,21 @@ class MainWindow(QMainWindow):
 
         return bar
 
+    def _open_builds_keeping_form(self) -> None:
+        # Coming from Library with a concrete game (or a drop / queue /
+        # running build): that selection preloads, it is not the leftover
+        # form Alex asked to clear on a plain entry into Builds.
+        self._keep_build_form_once = True
+        self._switch_page('builds')
+
     def _switch_page(self, page_id: str) -> None:
+        entering_builds = page_id == 'builds' and self._current_page != 'builds'
+        keep = self._keep_build_form_once
+        self._keep_build_form_once = False
+        if entering_builds and not keep and not self.m.running:
+            # Alex: Builds always opens empty; only prod.keys survives.
+            self.m.reset_build_form()
+            self._failed = False
         self._current_page = page_id
         if page_id in ('library', 'builds'):
             self._last_main_page = page_id
@@ -687,6 +703,8 @@ class MainWindow(QMainWindow):
         self._refresh_activity_bar()
         if page_id == 'library':
             self._refresh_library()
+        elif page_id == 'builds':
+            self._refresh_all()
 
     # ================================================================ Engine Banner
 
@@ -1406,7 +1424,7 @@ class MainWindow(QMainWindow):
         g = self.m.library.selected
         if g:
             self.m.load_game_from_library(g)
-            self._switch_page('builds')
+            self._open_builds_keeping_form()
 
     def _on_hero_primary(self) -> None:
         if getattr(self, '_no_results', False):
@@ -1418,7 +1436,7 @@ class MainWindow(QMainWindow):
         if not g:
             return
         if self._queue_status_for_game(g) == 'queued':
-            self._switch_page('builds')
+            self._open_builds_keeping_form()
             return
         if self._can_add_game_to_queue(g):
             self._enqueue_library_game(g)
@@ -1437,7 +1455,7 @@ class MainWindow(QMainWindow):
             pu.reveal(rev)
         else:
             self.m.load_game_from_library(g)
-            self._switch_page('builds')
+            self._open_builds_keeping_form()
 
     def _update_coll_batch_refresh_btn(self) -> None:
         if not self.m.library.games:
@@ -1650,7 +1668,7 @@ class MainWindow(QMainWindow):
         self._dismiss_stale_shader_banner()
         self.footer.setText('')
         self.refresh_queue.enqueue_many(items)
-        self._switch_page('builds')
+        self._open_builds_keeping_form()
         self.refresh_queue.start_if_idle()
 
     def _on_hero_refresh_clicked(self) -> None:
@@ -1886,7 +1904,7 @@ class MainWindow(QMainWindow):
         this game (target, older devices, cheats, install kind)."""
         self.m.library.select(g.title_id)
         self.m.load_game_from_library(g)
-        self._switch_page('builds')
+        self._open_builds_keeping_form()
         self._refresh_all()
 
     def _open_saves(self, g: lib.LibraryGame) -> None:
@@ -1945,7 +1963,7 @@ class MainWindow(QMainWindow):
         if not card_context or g.has_any_build:
             add(menu, self.m.t('library.buildAgain') if g.has_any_build else self.m.t('build.startGame') + '…',
                 self._menu_icon(svg_refresh),
-                lambda: (self.m.load_game_from_library(g), self._switch_page('builds')))
+                lambda: (self.m.load_game_from_library(g), self._open_builds_keeping_form()))
         if not card_context:
             add(menu, self.m.t('console.gamePage.options'), self._menu_icon(svg_sliders),
                 lambda: self._open_launch_options(g))
@@ -2046,6 +2064,43 @@ class MainWindow(QMainWindow):
         if f:
             self.m.artwork.set_custom(game.title_id, f)
             self._refresh_library()
+
+    def _ensure_build_library_game(self) -> lib.LibraryGame | None:
+        """The Builds selection as a library entry, so a manual photo or
+        name persists and shows in Library too (a .nup with no detected
+        art/name still ends up with both, Alex)."""
+        game = self._resolve_current_build_game()
+        if game is None:
+            return None
+        existing = next((g for g in self.m.library.games
+                         if g.title_id.upper() == game.title_id.upper()), None)
+        if existing is not None:
+            return existing
+        src = self.m.base_path or (self.m.game_folder.script_input
+                                   if self.m.game_folder is not None else '')
+        if src:
+            game.inputs = {'base': [src]}
+            if self.m.keys_path:
+                game.inputs['keys'] = [self.m.keys_path]
+        if self.m.out_dir:
+            game.output_dir = self.m.out_dir
+        return self.m.library.upsert(game)
+
+    def _pick_build_artwork(self) -> None:
+        game = self._ensure_build_library_game()
+        if game is None:
+            return
+        self._pick_custom_artwork(game)
+        self._build_icon_art = None
+        self._refresh_build_header()
+        self._refresh_library()
+
+    def _rename_build_game(self) -> None:
+        game = self._ensure_build_library_game()
+        if game is None:
+            return
+        self._rename_game_dialog(game)
+        self._refresh_build_header()
 
     def _delete_game_dialog(self, game: lib.LibraryGame) -> None:
         dlg = DeleteGameDialog(self.m, game, self)
@@ -2941,7 +2996,7 @@ class MainWindow(QMainWindow):
         dlg = CheatsDialog(self.m, g, self)
         dlg.exec()
         if getattr(dlg, 'fast_bake_started', False):
-            self._switch_page('builds')
+            self._open_builds_keeping_form()
 
     def _open_library_amiibo(self, g: lib.LibraryGame) -> None:
         AmiiboDialog(self.m, g, self).exec()
@@ -2953,8 +3008,6 @@ class MainWindow(QMainWindow):
         if sel is not None:
             sel_base = (sel.inputs.get('base') or [''])[0]
             if sel_base and self.m.base_path and os.path.normcase(sel_base) == os.path.normcase(self.m.base_path):
-                return sel
-            if not self.m.base_path and self.m.game_folder is None:
                 return sel
         return lib.resolve_build_target_game(
             game_folder=self.m.game_folder,
@@ -3652,6 +3705,16 @@ class MainWindow(QMainWindow):
         self.build_status_line.setObjectName('muted')
         col.addWidget(self.build_status_line)
         row.addLayout(col, 1)
+        self.build_art_btn = QPushButton(self.m.t('library.changeArtwork'))
+        self.build_art_btn.setObjectName('glassPill')
+        self.build_art_btn.setCursor(Qt.PointingHandCursor)
+        self.build_art_btn.clicked.connect(self._pick_build_artwork)
+        row.addWidget(self.build_art_btn, 0, Qt.AlignVCenter)
+        self.build_rename_btn = QPushButton(self.m.t('library.rename'))
+        self.build_rename_btn.setObjectName('glassPill')
+        self.build_rename_btn.setCursor(Qt.PointingHandCursor)
+        self.build_rename_btn.clicked.connect(self._rename_build_game)
+        row.addWidget(self.build_rename_btn, 0, Qt.AlignVCenter)
         self.build_stop_btn = QPushButton(self.m.t('build.stop'))
         self.build_stop_btn.setObjectName('dangerOutline')
         self.build_stop_btn.setCursor(Qt.PointingHandCursor)
@@ -3785,8 +3848,11 @@ class MainWindow(QMainWindow):
         if not show:
             return
         t = self.m.t
-        name = (game.name if game is not None else '') or lib.clean_game_name(self.m.base_path) \
-            or t('build.heading')
+        raw_name = (game.name if game is not None else '') or lib.clean_game_name(self.m.base_path)
+        name = lib.clean_game_name(raw_name) if raw_name else t('build.heading')
+        # customName wins verbatim; clean_game_name only strips site junk
+        if game is not None and game._extra.get('customName'):
+            name = str(game._extra['customName'])
         self.build_title.setText(name)
         if hasattr(self, 'setup_game_lbl'):
             self.setup_game_lbl.setText(name)
@@ -3823,12 +3889,23 @@ class MainWindow(QMainWindow):
             self.build_icon.set_progress(1.0, 'success')
         else:
             self.build_icon.set_progress(1.0)
+        self.build_art_btn.setVisible(has_game and not self.m.running)
+        self.build_rename_btn.setVisible(has_game and not self.m.running)
+        self.build_art_btn.setText(t('library.changeArtwork'))
+        self.build_rename_btn.setText(t('library.rename'))
         art = ''
         if game is not None:
             try:
                 art = self.m.artwork.image_path(game.title_id, self.m.engine_path) or ''
             except Exception:
                 art = ''
+            if not art:
+                src = self.m.base_path or (self.m.game_folder.script_input
+                                           if self.m.game_folder is not None else '')
+                art = lib.sibling_artwork_path(src)
+            if not art and len(game.title_id) == 16 and game.title_id not in self._banner_requested:
+                self._banner_requested.add(game.title_id)
+                self.m.artwork.request_banner_async(game.title_id)
         if art != getattr(self, '_build_icon_art', None):
             self._build_icon_art = art
             self.build_icon.set_icon(QPixmap(art) if art else None)
@@ -5179,7 +5256,7 @@ class MainWindow(QMainWindow):
 
         self.act_view_btn = QPushButton(self.m.t('library.viewBuild'))
         self.act_view_btn.setObjectName('ghost')
-        self.act_view_btn.clicked.connect(lambda: self._switch_page('builds'))
+        self.act_view_btn.clicked.connect(lambda: self._open_builds_keeping_form())
         self.act_view_btn.hide()
         row.addWidget(self.act_view_btn)
 
@@ -6182,7 +6259,7 @@ class MainWindow(QMainWindow):
         else:
             self.footer.setText(note or t('msg.buildFailed'))
             if self._current_page != 'builds':
-                self._switch_page('builds')
+                self._open_builds_keeping_form()
             self._set_log_expanded(True)
             self.body_col.activate()
             if self.builds_page.layout() is not None:
@@ -6565,7 +6642,7 @@ class MainWindow(QMainWindow):
 
         # Multi-game drop: group by Title ID and confirm batch enqueue without disrupting running builds
         if len(discovered.games) > 1:
-            self._switch_page('builds')
+            self._open_builds_keeping_form()
             self._open_queue_select_dialog(discovered=discovered.games)
             self._refresh_all()
             return
@@ -6574,7 +6651,7 @@ class MainWindow(QMainWindow):
         if self.m.running:
             if discovered.games:
                 self.m.enqueue_discovered_games(discovered.games)
-                self._switch_page('builds')
+                self._open_builds_keeping_form()
                 self._refresh_queue_card()
             return
 
@@ -6582,7 +6659,7 @@ class MainWindow(QMainWindow):
         for p in paths:
             if os.path.isdir(p):
                 self.m.scan_game_dir(p)
-                self._switch_page('builds')
+                self._open_builds_keeping_form()
                 self._refresh_all()
                 return
             low = os.path.basename(p).lower()
@@ -6615,5 +6692,5 @@ class MainWindow(QMainWindow):
             if g:
                 self.m.artwork.request_banner_async(g.title_id)
 
-        self._switch_page('builds')
+        self._open_builds_keeping_form()
         self._refresh_all()
