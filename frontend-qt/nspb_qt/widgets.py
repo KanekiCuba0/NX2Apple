@@ -1519,3 +1519,271 @@ class DropOverlayWidget(QWidget):
         p.setFont(f)
         p.setPen(QColor(style.ACCENT))
         p.drawText(box, Qt.AlignCenter, self.hint_text)
+
+
+# ---------------------------------------------------------------- build progress (Mac BuildProcessCard / BuildMetadataHero)
+
+class SegmentedProgressBar(QWidget):
+    """LauncherProgressBar: one 8px rounded track split into weighted stage segments.
+
+    segments: list of (weight, fraction|None, state). fraction None on the running
+    segment renders the calm indeterminate shimmer Mac shows while a stage counts
+    nothing yet. value is the overall 0..1 fraction (None = indeterminate)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._value: float | None = None
+        self._segments: list[tuple[float, float | None, str]] = []
+        self._phase = 0.0
+        self.setFixedHeight(8)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        from PySide6.QtCore import QTimer
+        self._timer = QTimer(self)
+        self._timer.setInterval(50)
+        self._timer.timeout.connect(self._tick)
+
+    def set_progress(self, value: float | None, segments: list[tuple[float, float | None, str]]) -> None:
+        self._value = None if value is None else min(max(value, 0.0), 1.0)
+        self._segments = list(segments)
+        indeterminate = self._value is None or any(
+            state == 'running' and frac is None for _w, frac, state in self._segments)
+        if indeterminate and self.isVisible():
+            if not self._timer.isActive():
+                self._timer.start()
+        else:
+            self._timer.stop()
+        self.update()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._value is None or any(s == 'running' and f is None for _w, f, s in self._segments):
+            self._timer.start()
+
+    def hideEvent(self, event) -> None:
+        self._timer.stop()
+        super().hideEvent(event)
+
+    def _tick(self) -> None:
+        self._phase = (self._phase + 0.012) % 1.0
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = float(self.width()), float(self.height())
+        if w <= 0:
+            return
+        track = QColor(255, 255, 255, 26)
+        fill = QColor(255, 255, 255, 230)  # DS.Color.textPrimary, the Mac tint
+        segs = self._segments or [(1.0, self._value, 'running' if self._value is not None else 'pending')]
+        total = sum(max(0.1, s[0]) for s in segs) or 1.0
+        gap = 3.0 if len(segs) > 1 else 0.0
+        avail = w - gap * (len(segs) - 1)
+        x = 0.0
+        for weight, frac, state in segs:
+            seg_w = avail * max(0.1, weight) / total
+            rect = QRectF(x, 0, seg_w, h)
+            path = QPainterPath()
+            path.addRoundedRect(rect, h / 2, h / 2)
+            p.setPen(Qt.NoPen)
+            p.setBrush(track)
+            p.drawPath(path)
+            if state == 'failed':
+                p.save()
+                p.setClipPath(path)
+                p.fillRect(QRectF(x, 0, seg_w * min(max(frac or 0.0, 0.0), 1.0), h), QColor(style.RED))
+                p.restore()
+            elif frac is None and state == 'running':
+                # indeterminate: a soft cream pulse travelling the segment
+                p.save()
+                p.setClipPath(path)
+                pulse_w = max(28.0, seg_w * 0.32)
+                px = x - pulse_w + (seg_w + pulse_w) * self._phase
+                grad = QLinearGradient(px, 0, px + pulse_w, 0)
+                grad.setColorAt(0.0, QColor(255, 240, 214, 0))
+                grad.setColorAt(0.5, QColor(255, 240, 214, 210))
+                grad.setColorAt(1.0, QColor(255, 240, 214, 0))
+                p.fillRect(QRectF(px, 0, pulse_w, h), grad)
+                p.restore()
+            elif frac:
+                p.save()
+                p.setClipPath(path)
+                p.fillRect(QRectF(x, 0, seg_w * min(max(frac, 0.0), 1.0), h), fill)
+                p.restore()
+            x += seg_w + gap
+
+
+class StageStatusIcon(QWidget):
+    """BuildProcessRows leading slot (20px): spinner / checkmark.circle.fill /
+    xmark.octagon.fill / circle, as in SwiftUI."""
+
+    def __init__(self, state: str = 'pending', parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._state = state
+        self._angle = 0
+        self.setFixedSize(20, 20)
+        from PySide6.QtCore import QTimer
+        self._timer = QTimer(self)
+        self._timer.setInterval(50)
+        self._timer.timeout.connect(self._tick)
+        if state == 'running':
+            self._timer.start()
+
+    def set_state(self, state: str) -> None:
+        if state != self._state:
+            self._state = state
+            if state == 'running' and self.isVisible():
+                self._timer.start()
+            else:
+                self._timer.stop()
+            self.update()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._state == 'running':
+            self._timer.start()
+
+    def hideEvent(self, event) -> None:
+        self._timer.stop()
+        super().hideEvent(event)
+
+    def _tick(self) -> None:
+        self._angle = (self._angle + 24) % 360
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        c = QPointF(10, 10)
+        r = 7.5
+        if self._state == 'done':
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(style.GREEN))
+            p.drawEllipse(c, r, r)
+            pen = QPen(QColor(10, 26, 16), 1.8)
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            p.setPen(pen)
+            p.drawLine(QPointF(6.4, 10.2), QPointF(9.0, 12.8))
+            p.drawLine(QPointF(9.0, 12.8), QPointF(13.8, 7.4))
+        elif self._state == 'failed':
+            import math
+            path = QPainterPath()
+            for i in range(8):
+                a = math.radians(22.5 + i * 45)
+                pt = QPointF(c.x() + r * math.cos(a), c.y() + r * math.sin(a))
+                path.moveTo(pt) if i == 0 else path.lineTo(pt)
+            path.closeSubpath()
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(style.RED))
+            p.drawPath(path)
+            pen = QPen(QColor(255, 255, 255), 1.8)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.drawLine(QPointF(7.2, 7.2), QPointF(12.8, 12.8))
+            p.drawLine(QPointF(12.8, 7.2), QPointF(7.2, 12.8))
+        elif self._state == 'running':
+            pen = QPen(QColor(255, 255, 255, 64), 2.0)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(c, r - 1, r - 1)
+            pen = QPen(QColor(style.ACCENT), 2.0)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.drawArc(QRectF(c.x() - r + 1, c.y() - r + 1, (r - 1) * 2, (r - 1) * 2),
+                      int((90 - self._angle) * 16), int(-110 * 16))
+        else:
+            pen = QPen(QColor(255, 255, 255, 102), 1.4)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(c, r - 0.7, r - 0.7)
+
+
+class BuildIconReveal(QWidget):
+    """BuildIconReveal: the 64px app icon, grey while building, colour sweeping
+    in from the leading edge with overall progress; outcome badge on finish."""
+
+    def __init__(self, size: int = 64, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._size = size
+        self._pixmap: QPixmap | None = None
+        self._grey: QPixmap | None = None
+        self._progress = 1.0
+        self._outcome = ''  # '' | 'success' | 'warning' | 'failed'
+        self.setFixedSize(size, size)
+
+    def set_icon(self, pixmap: QPixmap | None) -> None:
+        if pixmap is not None and not pixmap.isNull():
+            scaled = pixmap.scaled(self._size, self._size,
+                                   Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+            x = max(0, (scaled.width() - self._size) // 2)
+            y = max(0, (scaled.height() - self._size) // 2)
+            self._pixmap = scaled.copy(x, y, self._size, self._size)
+            img = self._pixmap.toImage().convertToFormat(
+                self._pixmap.toImage().Format.Format_Grayscale8)
+            self._grey = QPixmap.fromImage(img)
+        else:
+            self._pixmap = None
+            self._grey = None
+        self.update()
+
+    def set_progress(self, progress: float, outcome: str = '') -> None:
+        self._progress = min(max(progress, 0.0), 1.0)
+        self._outcome = outcome
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        s = float(self._size)
+        rect = QRectF(0, 0, s, s)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 16, 16)
+        p.save()
+        p.setClipPath(path)
+        if self._pixmap is not None:
+            if self._grey is not None:
+                p.drawPixmap(0, 0, self._grey)
+                p.setOpacity(0.55)
+                p.fillRect(rect, QColor(14, 14, 15))
+                p.setOpacity(1.0)
+            reveal_w = s * self._progress
+            if reveal_w > 0:
+                p.save()
+                p.setClipRect(QRectF(0, 0, reveal_w, s), Qt.IntersectClip)
+                p.drawPixmap(0, 0, self._pixmap)
+                p.restore()
+        else:
+            grad = QLinearGradient(0, 0, s, s)
+            grad.setColorAt(0.0, QColor(style.SURFACE_RAISED))
+            grad.setColorAt(1.0, QColor(style.CARD))
+            p.fillRect(rect, grad)
+            f = QFont(self.font())
+            f.setPointSizeF(22)
+            p.setFont(f)
+            p.setPen(QColor(255, 255, 255, 140))
+            p.drawText(rect, Qt.AlignCenter, '🎮')
+        p.restore()
+        pen = QPen(QColor(255, 255, 255, 26), 1.0)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(path)
+        if self._outcome:
+            color = {'success': style.GREEN, 'warning': style.AMBER}.get(self._outcome, style.RED)
+            c = QPointF(s - 7, s - 7)
+            p.setPen(QPen(QColor(style.BG), 2.0))
+            p.setBrush(QColor(color))
+            p.drawEllipse(c, 9, 9)
+            pen = QPen(QColor(10, 26, 16) if self._outcome == 'success' else QColor(255, 255, 255), 2.0)
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            p.setPen(pen)
+            if self._outcome == 'success':
+                p.drawLine(QPointF(c.x() - 4, c.y() + 0.4), QPointF(c.x() - 1.2, c.y() + 3.2))
+                p.drawLine(QPointF(c.x() - 1.2, c.y() + 3.2), QPointF(c.x() + 4.4, c.y() - 3.2))
+            elif self._outcome == 'warning':
+                p.drawLine(QPointF(c.x(), c.y() - 4), QPointF(c.x(), c.y() + 1.4))
+                p.drawPoint(QPointF(c.x(), c.y() + 4.2))
+            else:
+                p.drawLine(QPointF(c.x() - 3.4, c.y() - 3.4), QPointF(c.x() + 3.4, c.y() + 3.4))
+                p.drawLine(QPointF(c.x() + 3.4, c.y() - 3.4), QPointF(c.x() - 3.4, c.y() + 3.4))

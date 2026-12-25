@@ -110,6 +110,7 @@ class Stage:
     detail: str = ''
     percent: float = 0.0
     id: int = 0
+    started: float = 0.0        # epoch when the stage began here (Mac Stage.started): its clock
 
 
 _STAGE_LINE_RE = re.compile(r'^(?:([✓✗⚠])\s*)?\[(\d+)/(\d+)\]\s+(.+)$')
@@ -301,6 +302,7 @@ class Model(QObject):
         self.install_all_total = 0
         self.install_all_pct = 0
         self.stages: list[Stage] = []
+        self.total_stages = 0   # the n in the script's [k/n] stage lines (Mac totalStages)
         self.running = False
         self.log_tail = ''
         self.engine_syncing = False   # tools/engine.py sync runs: the window shows a status line
@@ -3744,6 +3746,7 @@ class Model(QObject):
         self._stop_pso_poll()
         with self._ensure_pso_lock():
             self.stages = []
+            self.total_stages = 0
         self.log_tail = ''
         self._last_error = ''
         self.failure = None
@@ -4419,6 +4422,7 @@ class Model(QObject):
             self.runningChanged.emit(True)
             with self._ensure_pso_lock():
                 self.stages = []
+                self.total_stages = 0
             self.log_tail = ''
             self.stagesChanged.emit()
 
@@ -4791,6 +4795,7 @@ class Model(QObject):
         self._stop_pso_poll()
         with self._ensure_pso_lock():
             self.stages = []
+            self.total_stages = 0
         self.log_tail = ''
         self._last_error = ''
         self.failure = None
@@ -5143,6 +5148,9 @@ class Model(QObject):
         assert m_stage is not None
         prefix_mark = m_stage.group(1)
         k = int(m_stage.group(2))
+        total = int(m_stage.group(3))
+        if 0 < total < 1000:
+            self.total_stages = max(self.total_stages, total)
         rest = m_stage.group(4).strip()
         status_mark = prefix_mark
         if status_mark is None:
@@ -5198,6 +5206,8 @@ class Model(QObject):
         with lock:
             existing = next((st for st in self.stages if st.id == k), None)
             if existing is not None:
+                if existing.state != 'running' or not existing.started:
+                    existing.started = time.time()
                 existing.state = 'running'
                 if pct_m:
                     if self._is_pso_stage_text(existing.name) or self._is_pso_stage_text(rest):
@@ -5234,7 +5244,8 @@ class Model(QObject):
                 elif ': ' in clean_name:
                     clean_name, detail = [p.strip() for p in clean_name.split(': ', 1)]
                     detail = build_notes.strip_not_cached(detail)
-                self.stages.append(Stage(id=k, name=clean_name, state='running', detail=detail, percent=pct))
+                self.stages.append(Stage(id=k, name=clean_name, state='running', detail=detail, percent=pct,
+                                         started=time.time()))
                 if self._is_pso_stage_text(clean_name):
                     if pct_m:
                         self._pso_native_progress = True
@@ -5763,6 +5774,7 @@ class Model(QObject):
         self._last_error = ''
         self.failure = None
         self.stages = []
+        self.total_stages = 0
         self.stagesChanged.emit()
         self.running = True
         self.runningChanged.emit(True)

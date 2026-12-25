@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import time
 import subprocess
 import sys
 import threading
@@ -69,6 +70,7 @@ from .sheets import (
     OnboardingDialog,
 )
 from .widgets import (
+    BuildIconReveal,
     BuildLogHighlighter,
     CardGroup,
     CardPageHeading,
@@ -81,6 +83,8 @@ from .widgets import (
     LauncherComboBox,
     LauncherSegmented,
     LauncherSwitch,
+    SegmentedProgressBar,
+    StageStatusIcon,
     StatusDot,
     install_keyboard_focus_filter,
     make_divider,
@@ -1642,9 +1646,18 @@ class MainWindow(QMainWindow):
         )
         self.body_col = body.body_col
 
-        # Page heading
+        # Page heading (Mac: replaced by the compact build header once a game is chosen)
         self.build_heading = CardPageHeading(self.m.t('build.heading'), self.m.t('build.intro'))
         self.body_col.addWidget(self.build_heading)
+
+        # Compact build header (BuildMetadataHero): icon revealing with progress,
+        # title, status line, Stop while running
+        self.build_header = self._build_build_header()
+        self.body_col.addWidget(self.build_header)
+
+        # Progress first while building (BuildProcessCard directly under the header)
+        self.stages_card = self._build_stages_card()
+        self.body_col.addWidget(self.stages_card)
 
         self.running_setup = QToolButton()
         self.running_setup.setCheckable(True)
@@ -1684,10 +1697,6 @@ class MainWindow(QMainWindow):
         self.queue_card = bq.BuildQueueCard(self.m, self.m.build_queue)
         self.queue_card.selectGamesRequested.connect(self._open_queue_select_dialog)
         self.body_col.addWidget(self.queue_card)
-
-        # Card 5: Progress Card
-        self.stages_card = self._build_stages_card()
-        self.body_col.addWidget(self.stages_card)
 
         # Card 6: Build Log Card (at the bottom of `self.scroll` so `test_build_failure.py` geometry checks pass)
         self.log_group = self._build_log_card()
@@ -2947,19 +2956,231 @@ class MainWindow(QMainWindow):
         box.hide()
         return box
 
+    # ---- Mac build-in-progress UI (BuildMetadataHero + BuildProcessCard) ----
+
+    def _build_build_header(self) -> QWidget:
+        wrap = QWidget()
+        row = QHBoxLayout(wrap)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        self.build_icon = BuildIconReveal(64)
+        row.addWidget(self.build_icon)
+        col = QVBoxLayout()
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(4)
+        self.build_title = QLabel('')
+        self.build_title.setStyleSheet('font-size: 24px; font-weight: 700; letter-spacing: -0.4px;')
+        self.build_title.setWordWrap(True)
+        col.addWidget(self.build_title)
+        self.build_status_line = ElidedLabel('')
+        self.build_status_line.setObjectName('muted')
+        col.addWidget(self.build_status_line)
+        row.addLayout(col, 1)
+        self.build_stop_btn = QPushButton(self.m.t('build.stop'))
+        self.build_stop_btn.setObjectName('danger')
+        self.build_stop_btn.setCursor(Qt.PointingHandCursor)
+        self.build_stop_btn.clicked.connect(self._cancel_active_and_queued_builds)
+        row.addWidget(self.build_stop_btn, 0, Qt.AlignVCenter)
+        wrap.hide()
+        return wrap
+
+    @staticmethod
+    def _stage_weight(name: str) -> float:
+        # BuildProgress.stageWeight (Swift), the segments' relative widths
+        lower = name.lower()
+        if 'shader' in lower:
+            return 6.0
+        if 'romfs' in lower or 'data' in lower or 'archive' in lower or 'pack' in lower:
+            return 3.0
+        if 'preflight' in lower or 'verify' in lower or 'check' in lower:
+            return 0.5
+        if 'app' in lower or 'bundle' in lower or 'link' in lower or 'sign' in lower:
+            return 1.5
+        return 1.0
+
+    def _overall_progress(self) -> tuple[float | None, list[tuple[float, float | None, str]]]:
+        """Overall fraction + bar segments from real stage data (Mac overallFraction):
+        weighted done/running shares over known stages plus unseen [k/n] slots.
+        None while nothing countable has reported, never an invented percent."""
+        stages = list(self.m.stages)
+        total = int(getattr(self.m, 'total_stages', 0) or 0)
+        if not stages:
+            return None, []
+        script = {st.id: st for st in stages if 0 < st.id < 1000}
+        known_max = max([total] + list(script))
+        active = next((st for st in reversed(stages) if st.state == 'running'), None)
+        segments: list[tuple[float, float | None, str]] = []
+        total_w = 0.0
+        done_w = 0.0
+
+        def share(st) -> float:
+            if st.state == 'done':
+                return 1.0
+            if st.state == 'running':
+                return min(max(st.percent, 0.0), 99.0) / 100.0
+            if st.state == 'failed':
+                return min(max(st.percent, 0.0), 100.0) / 100.0
+            return 0.0
+
+        ordered = [st for st in stages if st.id <= 0]
+        if known_max > 0:
+            for k in range(1, known_max + 1):
+                st = script.get(k)
+                if st is not None:
+                    ordered.append(st)
+                else:
+                    before = active is not None and 0 < active.id < 1000 and k < active.id
+                    w = 3.0
+                    segments.append((w, 1.0 if before else 0.0, 'done' if before else 'pending'))
+                    total_w += w
+                    done_w += w if before else 0.0
+        else:
+            ordered += [st for st in stages if st.id > 0]
+        ordered += [st for st in stages if st.id >= 1000]
+        # rebuild in order (unseen slots were appended first above when known_max)
+        if known_max > 0:
+            segments = []
+            total_w = done_w = 0.0
+            for st in ordered:
+                w = self._stage_weight(st.name)
+                frac = None if (st.state == 'running' and st.percent <= 0) else share(st)
+                segments.append((w, frac, st.state))
+                total_w += w
+                done_w += w * share(st)
+            for k in range(1, known_max + 1):
+                if k not in script:
+                    before = active is not None and 0 < active.id < 1000 and k < active.id
+                    # insert unseen slot at its script position (after prep stages)
+                    prep = sum(1 for st in ordered if st.id <= 0)
+                    idx = prep + sum(1 for j in range(1, k) if True)
+                    segments.insert(min(idx, len(segments)),
+                                    (3.0, 1.0 if before else 0.0, 'done' if before else 'pending'))
+                    total_w += 3.0
+                    done_w += 3.0 if before else 0.0
+        else:
+            for st in ordered:
+                w = self._stage_weight(st.name)
+                frac = None if (st.state == 'running' and st.percent <= 0) else share(st)
+                segments.append((w, frac, st.state))
+                total_w += w
+                done_w += w * share(st)
+        if total_w <= 0:
+            return None, segments
+        all_done = stages and all(st.state == 'done' for st in stages)
+        cap = 1.0 if (all_done and not self.m.running) else 0.995
+        value = min(done_w / total_w, cap)
+        if self.m.running and active is not None and active.percent <= 0 and done_w <= 0:
+            return None, segments
+        return value, segments
+
+    @staticmethod
+    def _clock_text(started: float, percent: float) -> str:
+        if not started:
+            return ''
+        elapsed = max(0, int(time.time() - started))
+        clock = (f'{elapsed // 3600}:{elapsed % 3600 // 60:02d}:{elapsed % 60:02d}'
+                 if elapsed >= 3600 else f'{elapsed // 60}:{elapsed % 60:02d}')
+        # ETA only from the stage's own share after 30s (Mac remaining() guard)
+        if elapsed >= 30 and 5 <= percent < 100:
+            left = int(elapsed * (100 - percent) / percent)
+            eta = f'{left // 60} min' if left >= 60 else f'{left} s'
+            return f'{clock} · ~{eta}'
+        return clock
+
+    def _refresh_build_header(self) -> None:
+        game = self._resolve_current_build_game()
+        has_game = bool(game is not None or self.m.base_path or self.m.game_folder is not None)
+        show = has_game or self.m.running or bool(self.m.stages)
+        self.build_header.setVisible(show)
+        self.build_heading.setVisible(not show)
+        if not show:
+            return
+        t = self.m.t
+        name = (game.name if game is not None else '') or lib.clean_game_name(self.m.base_path) \
+            or t('build.heading')
+        self.build_title.setText(name)
+        target = t('build.ios') if self.m.target == 'ios' else t('library.section.mac')
+        active = next((st for st in reversed(self.m.stages) if st.state == 'running'), None)
+        failed = next((st for st in reversed(self.m.stages) if st.state == 'failed'), None)
+        if self.m.running:
+            parts = [t('build.header.building', target)]
+            if active is not None:
+                parts.append(active.name)
+                clock = self._clock_text(active.started, active.percent)
+                if clock:
+                    parts.append(clock)
+            line = ' · '.join(p for p in parts if p)
+        elif failed is not None or self.m.failure is not None:
+            line = t('build.header.failed') + (f' · {failed.name}' if failed is not None else '')
+        elif self.m.stages and all(st.state == 'done' for st in self.m.stages):
+            line = t('build.header.built', target)
+        else:
+            line = ''
+        self.build_status_line.setText(line)
+        self.build_status_line.setVisible(bool(line))
+        self.build_stop_btn.setText(t('build.stop'))
+        self.build_stop_btn.setVisible(self.m.running)
+        # icon: colour reveals with overall progress while building (Mac)
+        overall, _segs = self._overall_progress()
+        if self.m.running:
+            self.build_icon.set_progress(overall or 0.0)
+        elif failed is not None or self.m.failure is not None:
+            self.build_icon.set_progress(overall if overall is not None else 1.0, 'failed')
+        elif self.m.stages and all(st.state == 'done' for st in self.m.stages):
+            self.build_icon.set_progress(1.0, 'success')
+        else:
+            self.build_icon.set_progress(1.0)
+        art = ''
+        if game is not None:
+            try:
+                art = self.m.artwork.image_path(game.title_id, self.m.engine_path) or ''
+            except Exception:
+                art = ''
+        if art != getattr(self, '_build_icon_art', None):
+            self._build_icon_art = art
+            self.build_icon.set_icon(QPixmap(art) if art else None)
+
     def _build_stages_card(self) -> CardGroup:
-        grp = CardGroup(title=self.m.t('prog.title'))
+        grp = CardGroup(title=self.m.t('section.progress'))
         wrap = QWidget()
         col = QVBoxLayout(wrap)
-        self.preparing = QLabel()
+        col.setContentsMargins(18, 14, 18, 14)
+        col.setSpacing(12)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        self.overall_title = QLabel(self.m.t('prog.overallTitle'))
+        self.overall_title.setStyleSheet('font-size: 13px; font-weight: 600;')
+        head.addWidget(self.overall_title)
+        head.addStretch(1)
+        self.overall_pct = QLabel('')
+        self.overall_pct.setStyleSheet('font-size: 13px; font-weight: 600;')
+        self.overall_pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        head.addWidget(self.overall_pct)
+        col.addLayout(head)
+        self.overall_bar = SegmentedProgressBar()
+        col.addWidget(self.overall_bar)
+        self.preparing = QLabel(self.m.t('library.preparing'))
+        self.preparing.setObjectName('muted')
         col.addWidget(self.preparing)
         self.stages_col = QVBoxLayout()
+        self.stages_col.setContentsMargins(0, 0, 0, 0)
+        self.stages_col.setSpacing(0)
         col.addLayout(self.stages_col)
-        self.stages_col.setContentsMargins(18, 12, 18, 12)
-        self.stages_col.setSpacing(8)
         grp.add_row(wrap)
         grp.hide()
+        # 1s clock tick while a stage runs (Mac TimelineView periodic 1s)
+        self._stage_clock_timer = QTimer(self)
+        self._stage_clock_timer.setInterval(1000)
+        self._stage_clock_timer.timeout.connect(self._tick_stage_clocks)
         return grp
+
+    def _tick_stage_clocks(self) -> None:
+        if not self.m.running:
+            self._stage_clock_timer.stop()
+            return
+        self._refresh_stages(rebuild=False)
+        self._refresh_build_header()
+
 
     def _build_log_card(self) -> CardGroup:
         grp = CardGroup(title=self.m.t('build.log'))
@@ -4087,7 +4308,7 @@ class MainWindow(QMainWindow):
         self.build_cheats_btn.setText(t('cheats.menu'))
         self.build_amiibo_btn.setText(t('amiibo.menuButton'))
 
-        self.stages_card.set_title(t('prog.title'))
+        self.stages_card.set_title(t('section.progress'))
         self.log_group.set_title(t('build.log'))
         self.copy_log_btn.setText(t('diag.copy'))
         self.export_log_btn.setText(t('log.export'))
@@ -4526,41 +4747,75 @@ class MainWindow(QMainWindow):
         self.m.target = 'mac-app' if self.m.target == 'ios' else 'ios'
         self._refresh_target()
 
-    def _refresh_stages(self) -> None:
-        while self.stages_col.count():
-            item = self.stages_col.takeAt(0)
-            w_old = item.widget()
-            if w_old:
-                w_old.hide()
-                w_old.deleteLater()
+    def _refresh_stages(self, rebuild: bool = True) -> None:
+        # Overall bar + percent (BuildProcessCard head)
+        overall, segments = self._overall_progress()
+        stages = list(self.m.stages)
+        single = len(stages) == 1
+        active = next((st for st in reversed(stages) if st.state == 'running'), None)
+        if single and active is not None:
+            self.overall_title.setText(active.name)
+        elif not stages:
+            self.overall_title.setText(self.m.t('library.preparing'))
+        else:
+            self.overall_title.setText(self.m.t('prog.overallTitle'))
+        self.overall_pct.setText(f'{int(overall * 100)}%' if overall is not None else '')
+        self.overall_bar.set_progress(overall, [] if single else segments)
         self._refresh_progress_visibility()
-        for st in self.m.stages:
-            r = QHBoxLayout()
-            r.setSpacing(8)
-            color = {
-                'done': style.GREEN,
-                'running': style.AMBER,
-                'failed': style.RED,
-            }.get(st.state, style.NEUTRAL_DOT)
-            r.addWidget(_dot(color))
-            name = QLabel(st.name)
-            name.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        if self.m.running and not self._stage_clock_timer.isActive():
+            self._stage_clock_timer.start()
+        if rebuild:
+            while self.stages_col.count():
+                item = self.stages_col.takeAt(0)
+                w_old = item.widget()
+                if w_old:
+                    w_old.hide()
+                    w_old.deleteLater()
+            self._stage_rows = []
+            if not single:
+                for st in stages:
+                    row_w = QWidget()
+                    row_w.setFixedHeight(36)
+                    r = QHBoxLayout(row_w)
+                    r.setContentsMargins(0, 0, 0, 0)
+                    r.setSpacing(12)
+                    icon = StageStatusIcon(st.state)
+                    r.addWidget(icon)
+                    name = QLabel(st.name)
+                    name.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+                    if st.state == 'pending':
+                        name.setStyleSheet(f'color: {style.FAINT}; font-size: 13px;')
+                    elif st.state == 'done':
+                        name.setStyleSheet(f'color: {style.MUTED}; font-size: 13px;')
+                    else:
+                        name.setStyleSheet('font-size: 13px; font-weight: 600;')
+                    r.addWidget(name)
+                    detail = ElidedLabel('', elide_mode=Qt.ElideMiddle,
+                                         alignment=Qt.AlignRight | Qt.AlignVCenter)
+                    detail.setObjectName('muted')
+                    detail.setStyleSheet('font-size: 12px;')
+                    r.addWidget(detail, 1)
+                    pct = QLabel('')
+                    pct.setFixedWidth(44)
+                    pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                    pct.setStyleSheet('font-size: 13px;')
+                    r.addWidget(pct)
+                    row_w.setToolTip('\n'.join(x for x in (st.name, st.detail) if x))
+                    self.stages_col.addWidget(row_w)
+                    self._stage_rows.append((st, icon, detail, pct))
+        # live detail / clock / percent per row (also on the 1s tick)
+        for st, icon, detail, pct in getattr(self, '_stage_rows', []):
+            icon.set_state(st.state)
             if st.state == 'running':
-                name.setStyleSheet('font-weight: 700;')
-            elif st.state != 'done':
-                name.setObjectName('muted')
-            r.addWidget(name)
-            detail = ElidedLabel(
-                st.detail if st.state == 'running' else '',
-                elide_mode=Qt.ElideMiddle,
-                alignment=Qt.AlignRight | Qt.AlignVCenter,
-            )
-            detail.setObjectName('mono')
-            r.addWidget(detail, 1)
-            w = QWidget()
-            w.setLayout(r)
-            self.stages_col.addWidget(w)
+                clock = self._clock_text(st.started, st.percent)
+                detail.setText(' · '.join(x for x in (st.detail, clock) if x))
+                pct.setText(f'{int(st.percent)}%' if st.percent > 0 else '')
+            else:
+                detail.setText('')
+                pct.setText('')
+        self._refresh_build_header()
         self._refresh_activity_bar()
+
 
     def _refresh_progress_visibility(self) -> None:
         self.stages_card.setVisible(self.m.running or bool(self.m.stages))
@@ -4628,6 +4883,7 @@ class MainWindow(QMainWindow):
                 self.footer.setStyleSheet('')
                 self.footer.setText('')
 
+        self.action_group.setVisible(not self.m.running)
         if not self.m.running:
             self.running_setup.setChecked(False)
         self._refresh_build_inputs()
