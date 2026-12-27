@@ -662,6 +662,7 @@ extern bool dm_pad_custom_changed(void);
 extern void dm_pad_custom_reset(void);
 extern bool dm_setting_live(const char *env, const char *value);
 extern void front_screenshot_take(void);
+extern void front_ios_quit(void);
 extern void *dm_quit_menu(void);
 extern int dm_cheats_found(void);
 extern int dm_cheats_ncheats(void);
@@ -1070,7 +1071,7 @@ static UIMenuElement *nspb_game_menu_row(NspbModel *m, NspbSetting *s) {
     }
     UIMenu *sub = [UIMenu menuWithTitle:s.label image:nil identifier:nil options:UIMenuOptionsSingleSelection children:actions];
     if (fixed && [sub respondsToSelector:@selector(setSubtitle:)]) {
-        NSString *tpl = nspb_game_menu_text(6, @"%@, set in env.txt");
+        NSString *tpl = nspb_game_menu_text(7, @"%@, set in env.txt");
         sub.subtitle = [tpl containsString:@"%@"]
             ? [tpl stringByReplacingOccurrencesOfString:@"%@" withString:current]
             : [NSString stringWithFormat:@"%@, %@", current, tpl];
@@ -1108,7 +1109,7 @@ static UIMenuElement *nspb_game_menu_range(NspbModel *m, NspbSetting *s) {
         UIAction *a = [UIAction actionWithTitle:s.label image:nil identifier:nil handler:^(__kindof UIAction *__unused act) {}];
         a.attributes = UIMenuElementAttributesDisabled;
         if ([a respondsToSelector:@selector(setSubtitle:)]) {
-            NSString *tpl = nspb_game_menu_text(6, @"%@, set in env.txt");
+            NSString *tpl = nspb_game_menu_text(7, @"%@, set in env.txt");
             a.subtitle = [tpl containsString:@"%@"]
                 ? [tpl stringByReplacingOccurrencesOfString:@"%@" withString:lbl]
                 : [NSString stringWithFormat:@"%@, %@", lbl, tpl];
@@ -1150,6 +1151,7 @@ static NSSet<NSString *> *nspb_shell_menu_allowlist(void) {
     dispatch_once(&once, ^{
         s_allow = [NSSet setWithArray:@[
             @"DM_OPMODE",
+            @"DM_PICTURE_FIT",
             @"DM_VIEWPORT_CUSTOM",
             @"DM_VIEWPORT_SCALE",
             @"DM_VIEWPORT_X",
@@ -1216,7 +1218,7 @@ static BOOL nspb_shell_item_accepts(NSDictionary *item, NSString *value) {
     return NO;
 }
 
-static void nspb_shell_menu_pick(NSString *suiteName, NSString *env, NSString *kind, NSString *effDefault, NSString *v) {
+static void nspb_shell_menu_pick(NSString *suiteName, NSArray *shellItems, NSString *env, NSString *kind, NSString *effDefault, NSString *v) {
     setenv(env.UTF8String, v.UTF8String, 1);
     dm_setting_live(env.UTF8String, v.UTF8String);
     const char *savedChoiceEnv = getenv("DM_SAVED_CHOICES");
@@ -1233,11 +1235,29 @@ static void nspb_shell_menu_pick(NSString *suiteName, NSString *env, NSString *k
         }
         if (isDef) [defaults removeObjectForKey:key];
         else [defaults setObject:v forKey:key];
+        if ([env isEqualToString:@"DM_PICTURE_FIT"] && [v isEqualToString:@"stretch"]) {
+            for (id obj in shellItems) {
+                if (![obj isKindOfClass:NSDictionary.class] || ![obj[@"env"] isEqualToString:@"DM_VIEWPORT_CUSTOM"]) continue;
+                NSString *off = [obj[@"offValue"] isKindOfClass:NSString.class] ? obj[@"offValue"] : @"0";
+                NSString *cDef = [obj[@"effectiveDefault"] isKindOfClass:NSString.class] ? obj[@"effectiveDefault"] : @"0";
+                if ([off isEqualToString:cDef]) [defaults removeObjectForKey:@"launcher.DM_VIEWPORT_CUSTOM"];
+                else [defaults setObject:off forKey:@"launcher.DM_VIEWPORT_CUSTOM"];
+                break;
+            }
+        } else if ([env isEqualToString:@"DM_VIEWPORT_CUSTOM"] && atoi(v.UTF8String) != 0) {
+            for (id obj in shellItems) {
+                if (![obj isKindOfClass:NSDictionary.class] || ![obj[@"env"] isEqualToString:@"DM_PICTURE_FIT"]) continue;
+                NSString *pDef = [obj[@"effectiveDefault"] isKindOfClass:NSString.class] ? obj[@"effectiveDefault"] : @"fit";
+                if ([@"fit" isEqualToString:pDef]) [defaults removeObjectForKey:@"launcher.DM_PICTURE_FIT"];
+                else [defaults setObject:@"fit" forKey:@"launcher.DM_PICTURE_FIT"];
+                break;
+            }
+        }
     }
     fprintf(stderr, "launcher: %s=%s (in-game menu)\n", env.UTF8String, v.UTF8String);
 }
 
-static UIMenuElement *nspb_shell_menu_range(NSString *suiteName, NSDictionary *item, NSSet<NSString *> *fixedKeys) {
+static UIMenuElement *nspb_shell_menu_range(NSString *suiteName, NSArray *shellItems, NSDictionary *item, NSSet<NSString *> *fixedKeys) {
     NSString *env = item[@"env"];
     NSString *label = item[@"label"];
     NSString *effDefault = [item[@"effectiveDefault"] isKindOfClass:NSString.class] ? item[@"effectiveDefault"] : @"";
@@ -1253,7 +1273,7 @@ static UIMenuElement *nspb_shell_menu_range(NSString *suiteName, NSDictionary *i
         UIAction *a = [UIAction actionWithTitle:label image:nil identifier:nil handler:^(__kindof UIAction *__unused act) {}];
         a.attributes = UIMenuElementAttributesDisabled;
         if ([a respondsToSelector:@selector(setSubtitle:)]) {
-            NSString *tpl = nspb_game_menu_text(6, @"%@, set in env.txt");
+            NSString *tpl = nspb_game_menu_text(7, @"%@, set in env.txt");
             a.subtitle = [tpl containsString:@"%@"]
                 ? [tpl stringByReplacingOccurrencesOfString:@"%@" withString:lbl]
                 : [NSString stringWithFormat:@"%@, %@", lbl, tpl];
@@ -1273,7 +1293,7 @@ static UIMenuElement *nspb_shell_menu_range(NSString *suiteName, NSDictionary *i
         NSString *val = [NSString stringWithFormat:@"%.2f", n];
         BOOL selected = isfinite(curNum) && fabs(curNum - n) < 1e-6;
         UIAction *a = [UIAction actionWithTitle:nspb_range_label(n) image:nil identifier:nil handler:^(__kindof UIAction *__unused act) {
-            nspb_shell_menu_pick(suiteName, env, @"range", effDefault, val);
+            nspb_shell_menu_pick(suiteName, shellItems, env, @"range", effDefault, val);
         }];
         a.state = selected ? UIMenuElementStateOn : UIMenuElementStateOff;
         [actions addObject:a];
@@ -1281,7 +1301,7 @@ static UIMenuElement *nspb_shell_menu_range(NSString *suiteName, NSDictionary *i
     return [UIMenu menuWithTitle:label image:nil identifier:nil options:UIMenuOptionsSingleSelection children:actions];
 }
 
-static UIMenuElement *nspb_shell_menu_row(NSString *suiteName, NSDictionary *item, NSSet<NSString *> *fixedKeys) {
+static UIMenuElement *nspb_shell_menu_row(NSString *suiteName, NSArray *shellItems, NSDictionary *item, NSSet<NSString *> *fixedKeys) {
     NSString *env = item[@"env"];
     NSString *kind = item[@"kind"];
     NSString *label = item[@"label"];
@@ -1299,7 +1319,7 @@ static UIMenuElement *nspb_shell_menu_row(NSString *suiteName, NSDictionary *ite
     UIMenuElementAttributes attrs = (isFixed || tvLocked) ? UIMenuElementAttributesDisabled : 0;
 
     void (^pick)(NSString *) = ^(NSString *v) {
-        nspb_shell_menu_pick(suiteName, env, kind, effDefault, v);
+        nspb_shell_menu_pick(suiteName, shellItems, env, kind, effDefault, v);
     };
 
     if ([kind isEqualToString:@"toggle"]) {
@@ -1338,7 +1358,7 @@ static UIMenuElement *nspb_shell_menu_row(NSString *suiteName, NSDictionary *ite
     }
     UIMenu *sub = [UIMenu menuWithTitle:label image:nil identifier:nil options:UIMenuOptionsSingleSelection children:actions];
     if (isFixed && [sub respondsToSelector:@selector(setSubtitle:)]) {
-        NSString *tpl = nspb_game_menu_text(6, @"%@, set in env.txt");
+        NSString *tpl = nspb_game_menu_text(7, @"%@, set in env.txt");
         sub.subtitle = [tpl containsString:@"%@"]
             ? [tpl stringByReplacingOccurrencesOfString:@"%@" withString:current]
             : [NSString stringWithFormat:@"%@, %@", current, tpl];
@@ -1527,9 +1547,9 @@ static NSArray<UIMenuElement *> *nspb_game_menu_items(void) {
             if (!dm_setting_live(env.UTF8String, NULL)) continue;
             UIMenuElement *row = nil;
             if ([kind isEqualToString:@"choice"] || [kind isEqualToString:@"toggle"]) {
-                row = nspb_shell_menu_row(suiteName, it, fixedSet);
+                row = nspb_shell_menu_row(suiteName, shellItems, it, fixedSet);
             } else {
-                row = nspb_shell_menu_range(suiteName, it, fixedSet);
+                row = nspb_shell_menu_range(suiteName, shellItems, it, fixedSet);
             }
             if (row) [rows addObject:row];
         }
@@ -1565,6 +1585,15 @@ static NSArray<UIMenuElement *> *nspb_game_menu_items(void) {
     if (quit) {
         UIMenu *qm = CFBridgingRelease(quit);
         if (qm) [items addObject:qm];
+    } else {
+        UIAction *quitAct = [UIAction actionWithTitle:nspb_game_menu_text(6, @"Quit Game")
+                                                image:[UIImage systemImageNamed:@"rectangle.portrait.and.arrow.right"]
+                                           identifier:nil
+                                              handler:^(__kindof UIAction *__unused act) {
+            front_ios_quit();
+        }];
+        quitAct.attributes = UIMenuElementAttributesDestructive;
+        [items addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[quitAct]]];
     }
     return items;
 }
