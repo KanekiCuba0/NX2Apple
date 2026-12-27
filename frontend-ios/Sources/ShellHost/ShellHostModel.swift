@@ -1407,6 +1407,21 @@ public struct ShellHostConfig: Sendable {
             let store = makeSettingsStore(for: id, profile: profile)
             if store.set(setting, to: value) {
                 GameEnvFileSync.syncKey(setting, value: store.savedValue(for: setting), in: gameEnvURL(for: id))
+                // Stretch and Custom viewport are mutually exclusive in landscape: enabling one clears the other so
+                // a forgotten Custom viewport toggle never silently disables Stretch.
+                if setting == "DM_PICTURE_FIT", value == "stretch",
+                   let custom = profile.settings.first(where: { $0.env == "DM_VIEWPORT_CUSTOM" }),
+                   store.value(of: custom) == custom.onValue,
+                   store.set("DM_VIEWPORT_CUSTOM", to: custom.offValue) {
+                    GameEnvFileSync.syncKey("DM_VIEWPORT_CUSTOM", value: store.savedValue(for: "DM_VIEWPORT_CUSTOM"), in: gameEnvURL(for: id))
+                } else if setting == "DM_VIEWPORT_CUSTOM",
+                          let custom = profile.settings.first(where: { $0.env == "DM_VIEWPORT_CUSTOM" }),
+                          value == custom.onValue,
+                          let picture = profile.settings.first(where: { $0.env == "DM_PICTURE_FIT" }),
+                          store.value(of: picture) == "stretch",
+                          store.set("DM_PICTURE_FIT", to: "fit") {
+                    GameEnvFileSync.syncKey("DM_PICTURE_FIT", value: store.savedValue(for: "DM_PICTURE_FIT"), in: gameEnvURL(for: id))
+                }
             }
         }
         refreshSettings(id, profile: profile)
@@ -2345,7 +2360,7 @@ public struct ShellHostConfig: Sendable {
     }
 
     /// DM_GAME_MENU_TEXT: the in-game menu's own words in the player's language, one per line in the engine's order (GameMenu.swift):
-    /// title, Controller layout, Tap layout, Set in env.txt, Take Screenshot, Touch controls, and "%@, set in env.txt".
+    /// title, Controller layout, Tap layout, Set in env.txt, Take Screenshot, Touch controls, Quit Game, and "%@, set in env.txt".
     static var gameMenuText: String {
         let currentEnvTemplate = HostStrings.bundle.localizedString(forKey: "%@, set in env.txt", value: "%@, set in env.txt", table: nil)
         return [hostText("More settings on the start screen"),
@@ -2354,6 +2369,7 @@ public struct ShellHostConfig: Sendable {
                 hostText("Set in env.txt"),
                 hostText("Take Screenshot"),
                 hostText("Touch controls"),
+                hostText("Quit Game"),
                 currentEnvTemplate]
             .map { $0.replacingOccurrences(of: "\n", with: " ") }.joined(separator: "\n")
     }
