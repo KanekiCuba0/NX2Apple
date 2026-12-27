@@ -39,8 +39,8 @@ https://github.com/user-attachments/assets/2b431fe0-94ed-4692-81a7-f4023a65a3b0
 - **Espace de travail multi-moteurs et interface Dark Glass** : basculez en un clic entre **Moteurs généraux** (`nxnative`, `nxkit (Beta)` avec mise à jour Ed25519 et `NXKIT_OVERLAY`) et **Moteurs spécialisés** (`MacNativeGames` pour les 12 titres pris en charge, `Kid with Sword` et `No Lag Kart`), avec coexistence par jeu, isolation des sauvegardes par moteur et interface Dark Glass unifiée.
 - **Codes de triche iOS sans JIT, scanner mémoire intégré et bibliothèque Amiibo virtuelle** : récupérez les codes en ligne sur Mac, Windows et iOS avec filtrage de sécurité ARM64, préparation rapide `--cheat-dir` en ~10 secondes et scanner mémoire en jeu sur iOS (`u8` à `f32`). Les gestionnaires Amiibo virtuels intégrés sur Mac et Windows génèrent et synchronisent des cartes NTAG215 `.bin` de 540 octets pour un scan en un geste en jeu.
 - **Comptes multi-utilisateurs, sauvegardes cloud et journal d’activité façon 3DS** : changez de joueur (`DM_USER`) sur Mac et iOS avec synchronisation cloud par utilisateur (`save_user<N>.dmsync`), import/export JKSV et Checkpoint et calendrier de temps de jeu sur Mac, iOS et iPadOS.
-- **Génération d’images, réseau LAN, captures HDR et coque partagée allégée** : ajoute la génération d’images MetalFX 30 vers 60 ips (`DM_FRAMEGEN`), le réseau local LDN (`DM_NETWORK`), le transcodage GPU BC vers ASTC, les modes `portrait-full` (au-delà de la Dynamic Island) et `Stretch`, les captures HDR vers Photos sur iOS, le chargement à chaud de `DmGame.framework` avec signature `.p12` sur l’appareil, l’identifiant de paquet personnalisé à l’export et **10 langues**.
-- **Graines compressées en zstd, édition de file d’attente et 645 profils de jeux (51 Switch 2)** : les `build-seeds` compressés en zstd réduisent l’espace de ~90 % tout en conservant les DLC, avec édition en place de la file sur Mac, `BuildQueue` et tas Oodle émulé jusqu’à 2 Gio sur Windows, et **645 profils de jeux** dont **51 jeux Switch 2** (sans `prod.keys`).
+- **Grille paysage iOS façon Switch, étirement en direct et coque partagée allégée** : basculez en un toucher entre Cover Flow et une grille d’icônes carrées de 6 à 7 colonnes avec navigation manette 2D, activation à chaud du mode `Stretch` dans le menu en jeu, chargement à chaud de `DmGame.framework` avec signature `.p12` locale, identifiant de paquet personnalisé et **10 langues**.
+- **Jeux 32 bits ARM32, parité des menus Windows et 754 profils de jeux (82 Switch 2)** : empaquetage natif 32 bits ARM32 sur Mac, iOS et Windows, parité complète du menu en jeu Windows avec Mac, case de sélection globale à trois états pour le rafraîchissement par lot, préservation du mode grande mémoire lors de la resignature Mac, 120 Hz natif, Vulkan 1.3, RayQuery, génération d’images MetalFX (`DM_FRAMEGEN`), réseau local LDN (`DM_NETWORK`), captures HDR, `build-seeds` compressés en zstd (~90 % plus compacts) et **754 profils de jeux** dont **82 jeux Switch 2** (sans `prod.keys`).
 
 Toutes les versions sont dans le [journal des modifications](CHANGELOG.md).
 
@@ -105,7 +105,7 @@ dans le même dossier de sortie. Vos sauvegardes restent hors du `.app` par iden
 
 La cible **iPhone / iPad** compile une app coque qui contient tous vos jeux, comme le fait le lanceur Mac. Sa
 bibliothèque montre chaque jeu avec son visuel. En portrait, c’est une colonne avec le jeu choisi en haut. À
-l’horizontale, c’est un Cover Flow. Un iPad affiche une grille.
+l’horizontale, vous pouvez basculer en un toucher entre Cover Flow et une grille d’icônes façon Switch. Un iPad affiche une grille.
 
 <img src="frontend/screenshots/ios-library-en.webp" width="100%" alt="L’app iPhone en portrait : la bibliothèque avec un visuel principal et deux jaquettes, les réglages d’un jeu et un jeu qui a besoin de ses données">
 
@@ -133,12 +133,12 @@ met en cache pour vos propres jeux.
 Les **Options de lancement** (par jeu, conservées d’une compilation à l’autre) règlent la fréquence d’images, le
 mode de la console (TV ou portable), l’échelle de rendu et la mise à l’échelle, la langue du jeu, les commandes et
 plus encore. Ce que fait chaque option est décrit dans
-[docs/settings.md](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/settings.md). Une manette pilote le lanceur aussi bien que les jeux.
+[docs/settings.md](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/settings.md). Une manette pilote le lanceur aussi bien que les jeux.
 
 **Sur l’iPhone**, l’app montre les mêmes réglages avant le démarrage du jeu. Touchez **Jouer**. Les commandes
 tactiles existent en disposition 2D et 3D (touchez le bouton en haut au centre), et une manette connectée
 (Xbox, PlayStation, Switch Pro, MFi) les remplace.
-[docs/playing.md](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/playing.md) traite du tactile, des vibrations et du mouvement. De courtes saccades la première fois
+[docs/playing.md](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/playing.md) traite du tactile, des vibrations et du mouvement. De courtes saccades la première fois
 qu’une scène apparaît sont normales : l’app compile les graphismes pour elle une fois et s’en souvient. Les
 données du jeu (`romfs.img`) peuvent se trouver sur un disque externe choisi dans l’app Fichiers.
 
@@ -171,7 +171,7 @@ de jeu ni rien d’extrait d’un jeu.
 
 ## Jeux
 
-645 jeux ont un profil. Plusieurs sont signalés jouables sur un iPhone en amont, et la plupart ont un
+754 jeux ont un profil. Plusieurs sont signalés jouables sur un iPhone en amont, et la plupart ont un
 profil qui n’a pas encore été essayé sur un téléphone. En voici quelques-uns :
 
 | Jeu | Où il tourne | Statut |
@@ -199,7 +199,7 @@ vérifié sur Mac, et Fire Emblem Fortune's Weave a été vérifié à 60 fps su
 ## Limites
 
 - **Seulement les jeux qui ont un profil.** Un titre hors de la liste demande son propre travail de mise en route.
-  Le point de départ est [docs/agents](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/agents/README.md), le guide du projet en amont pour un autre titre Switch.
+  Le point de départ est [docs/agents](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/agents/README.md), le guide du projet en amont pour un autre titre Switch.
 - **Les gros jeux atteignent une limite de mémoire sur iPhone.** Sans l’entitlement Increased Memory Limit, iOS
   donne à l’app environ 3,4 Go, ce qui ne suffit pas pour Tears of the Kingdom. L’app le demande, et
   AltStore Classic 2.2+, Impactor et Xcode avec une Personal Team le conservent. SideStore avec un identifiant
@@ -223,7 +223,7 @@ vérifié sur Mac, et Fire Emblem Fortune's Weave a été vérifié à 60 fps su
   l’explique, et `python3 tools/engine.py status` liste ce qui est porté. Une tâche quotidienne déplace l’épingle
   et ouvre une pull request, ou un ticket qui nomme le correctif qui ne s’applique plus. Les liens vers les
   documents du moteur dans ce README pointent vers nxnative au commit épinglé.
-- **Un autre jeu Switch :** [docs/agents](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/agents/README.md) (extraction, analyse du binaire, mise en route).
+- **Un autre jeu Switch :** [docs/agents](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/agents/README.md) (extraction, analyse du binaire, mise en route).
 - **Historique des versions :** [CHANGELOG.md](CHANGELOG.md).
 
 ## Remerciements
@@ -251,7 +251,7 @@ Tout le travail sur le moteur est celui d’autres personnes. Ce dépôt ajoute 
 - **[SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)** : de SPIR-V vers Metal Shading Language.
 - **yuzu**, **deko3d**, **libvpx**, **stb_vorbis**, **libdeflate** : la liste de remerciements du projet en amont dit ce que chacun apporte.
 
-`dm/third_party` contient d’autres projets avec leurs licences ([liste](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/dm/third_party/README.md)).
+`dm/third_party` contient d’autres projets avec leurs licences ([liste](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/dm/third_party/README.md)).
 
 ## Mentions légales
 

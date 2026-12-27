@@ -39,8 +39,8 @@ https://github.com/user-attachments/assets/2b431fe0-94ed-4692-81a7-f4023a65a3b0
 - **多引擎工作台与暗色液态玻璃界面**：一键切换**通用引擎**（`nxnative`、支持 Ed25519 自更新与 `NXKIT_OVERLAY` 的 `nxkit (Beta)`）与**游戏特调引擎**（完整支持全部 12 款作品的 `MacNativeGames`、`Kid with Sword` 与 `No Lag Kart`），支持单游戏多引擎共存、按引擎存档隔离与统一 Dark Glass 界面
 - **零 JIT iOS 金手指、局内内存修改器与内置虚拟 Amiibo 库**：Mac、Windows 与 iOS 三端支持在线抓取公开金手指库、ARM64 旁路安全体检、约 10 秒 `--cheat-dir` 跳板快烘以及 iOS 局内实时内存搜索修改器（`u8` 至 `f32`）。Mac 与 Windows 内置虚拟 Amiibo 管理器，自动生成并同步 540 字节 NTAG215 `.bin` 卡片，支持 iOS 与 Mac 局内免弹窗一键刷卡
 - **多用户账号体系、跨端云存档与 3DS 风格活动日志**：Mac 与 iOS 双端集成多玩家切换（`DM_USER`）与按用户隔离的 `save_user<N>.dmsync` 云存档同步，支持 JKSV / Checkpoint 智能导入导出及跨端 3DS 风格游玩时长日历
-- **30→60 帧补帧、局域网联机、HDR 截图与瘦身热加载壳**：新增 MetalFX 光流补帧（`DM_FRAMEGEN`）、LDN 局域网联机（`DM_NETWORK`）、GPU BC 转 ASTC、竖框全面屏（`portrait-full`，越过灵动岛）与拉伸模式（`Stretch`）、iOS 局内 HDR 截图直存相册、`DmGame.framework` 热加载与 `.p12` 本机签名、导出共享壳自定义 Bundle ID，全面支持 **10 种界面语言**
-- **zstd 种子压缩、队列原地编辑与 645 款游戏配置（含 51 款 Switch 2）**：构建种子采用 zstd 流式压缩节省约 90% 空间且快刷自动保留 DLC，配套 Mac 队列原地编辑、Windows 多游戏批量构建队列（`BuildQueue`）与 2 GiB 动态模拟堆，目前已收录 **645 款游戏配置**，含 **51 款 Switch 2 游戏**（无需 `prod.keys`）
+- **iOS 横屏 Switch 风格网格书架、全屏拉伸热切与瘦身热加载壳**：iOS 共享壳横屏新增与封面流一键切换的 6～7 列 1:1 方形图标网格视图（支持手柄 2D 跨屏漫游），支持横屏全屏拉伸（`Stretch`）局内热切、`DmGame.framework` 热加载与 `.p12` 本机签名、自定义共享壳 Bundle ID 及 **10 种界面语言**
+- **32 位游戏三端打包、Windows 局内菜单拉齐与 754 款游戏配置（含 82 款 Switch 2）**：同步上游落地 Mac、iOS 与 Windows 三端 32 位（ARM32）游戏原生打包、Windows 端局内齿轮菜单全面对齐 Mac、双端批量刷新三态全选、Mac 续签保留大内存模式、原生 120Hz、Vulkan 1.3、内联光追、MetalFX 补帧（`DM_FRAMEGEN`）、LDN 局域网联机（`DM_NETWORK`）、HDR 截图与 zstd 种子快刷，已收录 **754 款游戏配置**，含 **82 款 Switch 2 游戏**（无需 `prod.keys`）
 
 所有版本见[更新日志](CHANGELOG.zh-CN.md)。
 
@@ -95,7 +95,7 @@ App 自带构建工具和 Python，不需要装 Homebrew 和 Python。默认的 
 ## iPhone 和 iPad 上的 App
 
 「iPhone / iPad」目标会构建一个共用的外壳 App，和 Mac 启动器一样容纳你所有的游戏。游戏库用封面展示每个游戏。
-竖屏时是单列，选中的游戏在顶部。横过来是 Cover Flow。iPad 显示网格。
+竖屏时是单列，选中的游戏在顶部。横过来可在 Cover Flow 与 Switch 风格方形图标网格之间一键切换。iPad 显示网格。
 
 <img src="frontend/screenshots/ios-library-zh.webp" width="100%" alt="竖屏的 iPhone App：带大图的游戏库和两个游戏封面、一个游戏的设置、一个需要游戏数据的游戏">
 
@@ -103,7 +103,7 @@ App 自带构建工具和 Python，不需要装 Homebrew 和 Python。默认的 
 
 - **从 Mac 或 Windows 添加游戏。** 用「iPhone / iPad」目标构建游戏，启动器会把它拷进 App，导出共享壳时还支持自定义 Bundle ID。也可以直接导出独立的 `DmGame.framework` 放入「文件 > 我的 iPhone > NX2Apple > Frameworks」，无需重装共享壳 App（侧载用户可在手机端 App 的设置中导入 `.p12` 签名证书，让未签名框架在设备上自动完成本机签名）。重新签名和重装 App 都会保留游戏数据和存档。
 - **游玩。** 选一个游戏，点 **Play**。缺少游戏数据或需要更新 App 的游戏，会在它的卡片上说明并给出解决办法。
-- **每个游戏的设置。** 设置按钮（手柄上按 X）打开该游戏的启动选项，支持 30 转 60 帧补帧（`DM_FRAMEGEN`）、竖框全面屏（`portrait-full`）与拉伸模式（`Stretch`）及游戏内实时切换。**重置**会把所有选择恢复为默认。
+- **每个游戏的设置。** 设置按钮（手柄上按 X）打开该游戏的启动选项，支持 30 转 60 帧补帧（`DM_FRAMEGEN`）、横屏拉伸模式（`Stretch`）及局内齿轮菜单实时热切。**重置**会把所有选择恢复为默认。
 - **多玩家、云存档与活动日志。** 支持多用户账号切换（`DM_USER`）、通过 iCloud Drive 按用户同步 Mac 存档（`save_user<N>.dmsync`）、导入或导出 JKSV `.zip` 存档，以及查看 3DS 风格游玩活动日志。
 - **金手指与虚拟 Amiibo。** 支持在线抓取与零 JIT ARM64 金手指快烘、局内齿轮菜单开关金手指与实时内存搜索器，以及一键刷入已同步的虚拟 Amiibo `.bin` 卡片。
 - **主屏幕快捷指令与画中画引导。** 内置 6 步**添加到主屏幕**向导（附可选画中画悬浮跟做卡片），支持创建 `nx2apple://launch` 桌面图标以及连接手柄时自动启动。
@@ -120,11 +120,11 @@ App 需要 iOS 或 iPadOS 26 或更新。封面是 Mac 启动器为你自己的�
 
 **在 Mac 上**，构建好的游戏带着封面出现在游戏库里，点 **Play** 启动。**启动选项**（按游戏保存，重新
 构建后仍然保留）可设置帧率、主机模式（底座或掌机）、渲染缩放和超分辨率、游戏语言、操控等，每项的
-作用见 [docs/settings.md](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/settings.md)（英文）。手柄既能操作游戏，也能操作启动器。
+作用见 [docs/settings.md](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/settings.md)（英文）。手柄既能操作游戏，也能操作启动器。
 
 **在 iPhone 上**，App 在游戏开始前显示同样的设置，点 **Play** 即可。触屏操控有 2D 和 3D 两种布局
 （点顶部中央的按钮切换），连接手柄（Xbox、PlayStation、Switch Pro、MFi）后触屏控件会隐藏。
-触屏、震动和体感见 [docs/playing.md](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/playing.md)（英文）。新场景第一次出现时短促卡顿是正常的：
+触屏、震动和体感见 [docs/playing.md](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/playing.md)（英文）。新场景第一次出现时短促卡顿是正常的：
 App 会为它编译一次图形并记住。游戏数据（`romfs.img`）可以放在外置硬盘上，用「文件」App 选取。
 
 **游戏语言。** 默认英文。Mac 上用启动选项里的「游戏语言」一行（`1.5` 新增波兰语与泰语选项）。面板里没有的设置，可以写一个
@@ -151,7 +151,7 @@ iPhone 上在「文件」App 里该 App 名字下：`save/` 和 `log.txt`（上�
 
 ## 游戏
 
-共有 645 个游戏 profile。部分游戏上游报告 iPhone 可玩，其余的 profile 还没在手机上试过。其中几款：
+共有 754 个游戏 profile。部分游戏上游报告 iPhone 可玩，其余的 profile 还没在手机上试过。其中几款：
 
 | 游戏 | 运行于 | 状态 |
 |---|---|---|
@@ -170,7 +170,7 @@ iPhone 上在「文件」App 里该 App 名字下：`save/` 和 `log.txt`（上�
 ## 限制
 
 - **只支持有 profile 的游戏。** 列表之外的游戏需要单独的 bring-up 工作，起点是
-  [docs/agents](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/agents/README.md)（上游为其他 Switch 游戏写的指南，英文）。
+  [docs/agents](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/agents/README.md)（上游为其他 Switch 游戏写的指南，英文）。
 - **大体积游戏在 iPhone 上会碰到内存上限。** 没有 Increased Memory Limit entitlement 时 iOS 只给 App
   约 3.4 GB，不够《王国之泪》用。App 请求了它，AltStore Classic 2.2+、Impactor 和 Xcode + Personal Team
   会保留，SideStore 配合免费 Apple ID 需要对 App ID 做一次性修复，Sideloadly 会丢掉它
@@ -189,7 +189,7 @@ iPhone 上在「文件」App 里该 App 名字下：`save/` 和 `log.txt`（上�
   `python3 tools/engine.py sync` 把它构建到 `engine/`。见 [patches/README.md](patches/README.md)。
   `python3 tools/engine.py status` 列出带着的全部补丁。每天一次的任务移动固定提交并开 pull request，
   某个补丁对不上时开一个点名该补丁的 issue。本页指向引擎文档的链接都指向 nxnative 的固定提交。
-- **其他 Switch 游戏：** [docs/agents](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/agents/README.md)（解包、二进制调查、bring-up）。
+- **其他 Switch 游戏：** [docs/agents](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/agents/README.md)（解包、二进制调查、bring-up）。
 - **版本历史：** [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 
 ## 致谢
@@ -213,7 +213,7 @@ iPhone 上在「文件」App 里该 App 名字下：`save/` 和 `log.txt`（上�
 - **[SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)** —— SPIR-V 转 Metal Shading Language。
 - **yuzu**、**deko3d**、**libvpx**、**stb_vorbis**、**libdeflate** —— 各自贡献见上游致谢列表。
 
-`dm/third_party` 里随附了其他项目及其许可证（[列表](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/dm/third_party/README.md)）。
+`dm/third_party` 里随附了其他项目及其许可证（[列表](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/dm/third_party/README.md)）。
 
 ## 法律
 

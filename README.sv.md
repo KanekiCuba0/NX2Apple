@@ -39,8 +39,8 @@ https://github.com/user-attachments/assets/2b431fe0-94ed-4692-81a7-f4023a65a3b0
 - **Arbetsyta med flera byggmotorer och Dark Glass-gränssnitt**: Växla med ett klick mellan **Allmänna motorer** (`nxnative`, `nxkit (Beta)` med Ed25519-signerad självuppdatering och `NXKIT_OVERLAY`) samt **Spelanpassade motorer** (`MacNativeGames` för alla 12 titlar, `Kid with Sword` och `No Lag Kart`) med samexistens per spel, isolerade sparfiler och ett enhetligt Dark Glass-gränssnitt.
 - **Zero-JIT iOS-fusk, minnesskanner i spelet och virtuellt Amiibo-bibliotek**: Hämta publika fusk online på Mac, Windows och iOS med ARM64-säkerhetskontroll, snabb ~10-sekunders `--cheat-dir`-bakning och en minnesskanner i iOS-spelet (`u8` till `f32`). Inbyggda virtuella Amiibo-hanterare på Mac och Windows skapar och synkar 540-byte NTAG215 `.bin`-kort för skanning med ett tryck i spelet.
 - **Flera användarkonton, molnsparfiler och 3DS-liknande aktivitetslogg**: Växla mellan spelare (`DM_USER`) på Mac och iOS med molnsynkning per användare (`save_user<N>.dmsync`), smart import/export för JKSV och Checkpoint samt speltidskalender på Mac, iOS och iPadOS.
-- **Bildgenerering, LAN-spel, HDR-skärmdumpar och slank delad skal-app**: Lägger till 30-till-60 MetalFX-bildgenerering (`DM_FRAMEGEN`), LDN-nätverk (`DM_NETWORK`), GPU BC-till-ASTC-omkodning, `portrait-full` (förbi Dynamic Island) och `Stretch`, HDR-skärmdumpar till Bilder, snabböverföring av `DmGame.framework` med lokal `.p12`-signering, anpassat Bundle ID vid export och **10 gränssnittsspråk**.
-- **Komprimerade byggfrön, köredigering och 645 spelprofiler (51 Switch 2)**: Zstd-komprimerade `build-seeds` sparar cirka 90 % lagring samtidigt som DLC bevaras, med redigering av byggkön på Mac, `BuildQueue` och upp till 2 GiB emulerad Oodle-heap på Windows samt **645 spelprofiler**, varav **51 Switch 2-spel** (utan `prod.keys`).
+- **Switch-inspirerat liggande rutnät på iOS, direkt Stretch och slank delad skal-app**: Växla med ett tryck mellan Cover Flow och ett rutnät med 6 till 7 kolumner och 2D-handkontrollnavigering, direkt `Stretch`-växling i spelmenyn, snabböverföring av `DmGame.framework` med lokal `.p12`-signering, anpassat Bundle ID och **10 gränssnittsspråk**.
+- **32-bitars ARM32-spel, Windows-menyparitet och 754 spelprofiler (82 Switch 2)**: Fullt 32-bitars ARM32-stöd på Mac, iOS och Windows, Windows-spelmenyer i nivå med Mac, treläges markera-alla för gruppuppdatering, bibehållet utökat minnesläge vid om-signering på Mac, inbyggd 120 Hz, Vulkan 1.3, RayQuery, MetalFX-bildgenerering (`DM_FRAMEGEN`), LDN-nätverk (`DM_NETWORK`), HDR-skärmdumpar, zstd-komprimerade `build-seeds` (~90 % mindre) samt **754 spelprofiler**, varav **82 Switch 2-spel** (utan `prod.keys`).
 
 Alla versioner finns i [ändringsloggen](CHANGELOG.md).
 
@@ -104,7 +104,7 @@ utanför `.app` efter titel-ID och bevaras när du bygger om i samma bibliotek.
 
 Målet **iPhone/iPad** bygger en skal-app som rymmer alla dina spel, på samma sätt som Mac-launchern. Dess
 bibliotek visar varje spel med sin key art. I stående läge är det en kolumn med det valda spelet överst. På
-sidan är det en Cover Flow. En iPad visar ett rutnät.
+sidan kan du med ett tryck växla mellan Cover Flow och ett Switch-inspirerat ikonrutnät. En iPad visar ett rutnät.
 
 <img src="frontend/screenshots/ios-library-en.webp" width="100%" alt="iPhone-appen i stående läge: biblioteket med en hero och två spelomslag, ett spels inställningar och ett spel som behöver sin speldata">
 
@@ -132,12 +132,12 @@ dina egna spel.
 **På Mac** visas ett färdigt spel i biblioteket med sin key art. **Spela** startar det.
 **Startalternativ** (per spel, behålls vid ombyggen) styr bildfrekvens, konsolläge (dockad eller handhållen),
 renderskala och uppskalning, spelspråk, kontroller med mera. Vad varje alternativ gör står i
-[docs/settings.md](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/settings.md). En handkontroll styr launchern lika väl som spelen.
+[docs/settings.md](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/settings.md). En handkontroll styr launchern lika väl som spelen.
 
 **På iPhone** visar appen samma inställningar innan spelet startar. Tryck på **Spela**. Pekkontrollerna
 finns i en 2D- och en 3D-layout (tryck på knappen överst i mitten), och en ansluten handkontroll (Xbox,
 PlayStation, Switch Pro, MFi) ersätter dem.
-[docs/playing.md](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/playing.md) tar upp touch, vibration och rörelse. Korta hack första gången en scen visas är
+[docs/playing.md](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/playing.md) tar upp touch, vibration och rörelse. Korta hack första gången en scen visas är
 normala: Appen kompilerar grafiken för den en gång och kommer ihåg den. Spelets data (`romfs.img`) kan ligga
 på en extern enhet som appen Filer väljer.
 
@@ -169,7 +169,7 @@ Bifoga aldrig nycklar, spelfiler eller något som extraherats ur ett spel.
 
 ## Spel
 
-645 spel har en profil. Flera rapporteras som spelbara på en iPhone uppströms, och de flesta har en
+754 spel har en profil. Flera rapporteras som spelbara på en iPhone uppströms, och de flesta har en
 profil som ännu inte har prövats på en telefon. Några av dem:
 
 | Spel | Var det körs | Status |
@@ -197,7 +197,7 @@ Fire Emblem Fortune's Weave har verifierats i 60 fps på iPhone. Hela listan fin
 ## Begränsningar
 
 - **Bara spelen med en profil.** En titel utanför listan kräver eget bring-up-arbete. Börja med
-  [docs/agents](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/agents/README.md), uppströmsprojektets guide för en annan Switch-titel.
+  [docs/agents](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/agents/README.md), uppströmsprojektets guide för en annan Switch-titel.
 - **Stora spel slår i en minnesgräns på iPhone.** Utan behörigheten Increased Memory Limit ger iOS appen
   cirka 3,4 GB, vilket inte räcker för Tears of the Kingdom. Appen begär den, och AltStore Classic 2.2+,
   Impactor och Xcode med ett Personal Team behåller den. SideStore med ett gratis Apple-ID behöver en
@@ -220,7 +220,7 @@ Fire Emblem Fortune's Weave har verifierats i 60 fps på iPhone. Hela listan fin
   [patches/README.md](patches/README.md) förklarar det, och `python3 tools/engine.py status` listar vad som
   bärs. Ett dagligt jobb flyttar fästpunkten och öppnar en pull request, eller ett ärende som namnger patchen
   som inte längre passar. Länkarna till motorns dokument i den här README:n pekar på nxnative vid den fastlåsta committen.
-- **Ett annat Switch-spel:** [docs/agents](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/agents/README.md) (extrahering, binärgenomgång, bring-up).
+- **Ett annat Switch-spel:** [docs/agents](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/agents/README.md) (extrahering, binärgenomgång, bring-up).
 - **Versionshistorik:** [CHANGELOG.md](CHANGELOG.md).
 
 ## Tack
@@ -248,7 +248,7 @@ Allt motorarbete är andras. Det här förrådet lägger launchern och patchkön
 - **[SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)**: SPIR-V till Metal Shading Language.
 - **yuzu**, **deko3d**, **libvpx**, **stb_vorbis**, **libdeflate**: uppströmsprojektets tackslista säger vad var och en bidrar med.
 
-`dm/third_party` innehåller andra projekt med deras licenser ([lista](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/dm/third_party/README.md)).
+`dm/third_party` innehåller andra projekt med deras licenser ([lista](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/dm/third_party/README.md)).
 
 ## Juridik
 

@@ -39,8 +39,8 @@ https://github.com/user-attachments/assets/2b431fe0-94ed-4692-81a7-f4023a65a3b0
 - **Multi-Engine-Arbeitsbereich und Dark-Glass-Oberfläche**: Wechsle mit einem Klick zwischen **Allgemeinen Engines** (`nxnative`, `nxkit (Beta)` mit Ed25519-Selbstaktualisierung und `NXKIT_OVERLAY`) und **Spielspezifischen Engines** (`MacNativeGames` für alle 12 Titel, `Kid with Sword` und `No Lag Kart`) mit Koexistenz pro Spiel, getrennten Spielständen und einheitlicher Dark-Glass-Oberfläche.
 - **Zero-JIT-iOS-Cheats, In-Game-Speicherscanner und virtuelle Amiibo-Bibliothek**: Lade öffentliche Cheats online auf Mac, Windows und iOS mit ARM64-Sicherheitsprüfung, schnellem ~10-Sekunden-`--cheat-dir`-Baking und In-Game-Speicherscanner auf iOS (`u8` bis `f32`). Integrierte virtuelle Amiibo-Manager auf Mac und Windows erzeugen und synchronisieren 540-Byte-NTAG215-`.bin`-Karten für Ein-Tipp-Scans im Spiel.
 - **Mehrbenutzerkonten, Cloud-Spielstände und 3DS-Aktivitätslog**: Wechsle Spielerprofile (`DM_USER`) auf Mac und iOS mit nutzergetrennter `save_user<N>.dmsync`-Synchronisation, intelligentem JKSV-/Checkpoint-Import und -Export sowie Spielzeitkalendern auf Mac, iOS und iPadOS.
-- **Frame-Generation, LAN-Mehrspieler, HDR-Screenshots und schlanke Shared-Shell**: Neu dabei sind 30-auf-60-MetalFX-Frame-Generation (`DM_FRAMEGEN`), LDN-LAN-Netzwerk (`DM_NETWORK`), GPU-BC-zu-ASTC-Transkodierung, `portrait-full` (über die Dynamic Island hinaus) und `Stretch`, iOS-HDR-Screenshots in Fotos, Hot-Loading von `DmGame.framework` mit lokaler `.p12`-Signierung, anpassbare Shared-Shell-Bundle-IDs und **10 Sprachen**.
-- **Komprimierte Build-Seeds, Warteschlangen-Bearbeitung und 645 Spieleprofile (51 Switch 2)**: Zstd-komprimierte `build-seeds` sparen rund 90 % Speicherplatz bei Erhalt aller DLCs, ergänzt durch direkte Bearbeitung der Mac-Build-Warteschlange, Windows-`BuildQueue` mit bis zu 2 GiB emuliertem Oodle-Heap sowie **645 Spieleprofile**, davon **51 Switch-2-Spiele** (ohne `prod.keys`).
+- **iOS-Querformat-Raster im Switch-Stil, Live-Stretch und schlanke Shared-Shell**: Wechsle im Querformat per Tipp zwischen Cover Flow und einem 6-bis-7-spaltigen Symbolraster mit 2D-Controller-Navigation, Live-`Stretch`-Umschalter im In-Game-Menü, Hot-Loading von `DmGame.framework` mit lokaler `.p12`-Signierung, anpassbaren Bundle-IDs und **10 Sprachen**.
+- **32-Bit-ARM32-Spiele, Windows-Menüparität und 754 Spieleprofile (82 Switch 2)**: Native 32-Bit-ARM32-Paketierung auf Mac, iOS und Windows, vollständige Parität der Windows-In-Game-Menüs mit Mac, dreistufige Alle-auswählen-Checkbox für Stapelaktualisierung, Mac-Neusignierung mit High-Memory-Berechtigung, native 120 Hz, Vulkan 1.3, RayQuery, MetalFX-Frame-Generation (`DM_FRAMEGEN`), LDN-LAN (`DM_NETWORK`), HDR-Screenshots, zstd-komprimierte `build-seeds` (~90 % kleiner) sowie **754 Spieleprofile**, davon **82 Switch-2-Spiele** (ohne `prod.keys`).
 
 Alle Versionen stehen im [Changelog](CHANGELOG.md).
 
@@ -107,7 +107,7 @@ liegen außerhalb der `.app` nach Title-ID sortiert und bleiben beim Neubau in d
 
 Das Ziel **iPhone / iPad** baut eine Shell-App, die alle deine Spiele enthält, so wie es der Mac-Launcher
 tut. Ihre Bibliothek zeigt jedes Spiel mit seinem Key Art. Im Hochformat ist es eine Spalte, in der das
-gewählte Spiel oben steht. Auf der Seite liegend ist es ein Cover Flow. Ein iPad zeigt ein Raster.
+gewählte Spiel oben steht. Auf der Seite liegend kannst du per Tipp zwischen Cover Flow und einem Symbolraster im Switch-Stil wechseln. Ein iPad zeigt ein Raster.
 
 <img src="frontend/screenshots/ios-library-en.webp" width="100%" alt="Die iPhone-App im Hochformat: die Bibliothek mit einem Hero und zwei Spielcovern, die Einstellungen eines Spiels und ein Spiel, das seine Spieldaten braucht">
 
@@ -137,12 +137,12 @@ deine eigenen Spiele zwischenspeichert.
 Die **Startoptionen** (pro Spiel, bleiben bei Neubauten erhalten) legen die Bildrate, den Konsolenmodus (angedockt
 oder Handheld), die Render-Skalierung und das Upscaling, die Spielsprache, die Steuerung und mehr fest. Was
 jede Option bewirkt, steht in
-[docs/settings.md](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/settings.md). Ein Controller steuert den Launcher ebenso wie die Spiele.
+[docs/settings.md](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/settings.md). Ein Controller steuert den Launcher ebenso wie die Spiele.
 
 **Auf dem iPhone** zeigt die App dieselben Einstellungen, bevor das Spiel startet. Tippe auf **Spielen**.
 Die Touch-Steuerung gibt es in einem 2D- und einem 3D-Layout (tippe auf den Button oben in der Mitte), und ein
 verbundener Controller (Xbox, PlayStation, Switch Pro, MFi) ersetzt sie.
-[docs/playing.md](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/playing.md) behandelt Touch,
+[docs/playing.md](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/playing.md) behandelt Touch,
 Vibration und Bewegung. Kurze Ruckler, wenn eine Szene zum ersten Mal erscheint, sind normal: Die App
 kompiliert die Grafik dafür einmal und merkt sie sich. Die Daten des Spiels (`romfs.img`) können auf einer
 externen Festplatte liegen, die die Dateien-App auswählt.
@@ -175,7 +175,7 @@ gehört zu [seedds/nxnative](https://github.com/seedds/nxnative/issues). Hänge 
 
 ## Spiele
 
-645 Spiele haben ein Profil. Einige gelten upstream auf einem iPhone als spielbar, und die meisten haben
+754 Spiele haben ein Profil. Einige gelten upstream auf einem iPhone als spielbar, und die meisten haben
 ein Profil, das noch nicht auf einem Handy ausprobiert wurde. Einige davon:
 
 | Spiel | Wo es läuft | Status |
@@ -203,7 +203,7 @@ mit 60 fps verifiziert. Die vollständige Liste steht in [GAMES.md](GAMES.md#swi
 ## Einschränkungen
 
 - **Nur die Spiele mit einem Profil.** Ein Titel außerhalb der Liste braucht eigene Bring-up-Arbeit. Der
-  Einstieg ist [docs/agents](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/agents/README.md), der Leitfaden von upstream für einen weiteren Switch-Titel.
+  Einstieg ist [docs/agents](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/agents/README.md), der Leitfaden von upstream für einen weiteren Switch-Titel.
 - **Große Spiele stoßen auf dem iPhone an ein Speicherlimit.** Ohne das Entitlement Increased Memory Limit
   gibt iOS der App etwa 3,4 GB, was für Tears of the Kingdom nicht reicht. Die App fordert es an, und
   AltStore Classic 2.2+, Impactor und Xcode mit einem Personal Team behalten es. SideStore mit einer
@@ -226,7 +226,7 @@ mit 60 fps verifiziert. Die vollständige Liste steht in [GAMES.md](GAMES.md#swi
   [patches/README.md](patches/README.md) erklärt das, und `python3 tools/engine.py status` listet auf, was
   mitgetragen wird. Ein täglicher Job verschiebt den Pin und öffnet einen Pull Request, oder ein Issue, das den Patch
   nennt, der nicht mehr passt. Die Links zu den Dokumenten der Engine in dieser README zeigen auf nxnative am festgelegten Commit.
-- **Ein anderes Switch-Spiel:** [docs/agents](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/agents/README.md) (Extraktion, Binärübersicht, Bring-up).
+- **Ein anderes Switch-Spiel:** [docs/agents](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/agents/README.md) (Extraktion, Binärübersicht, Bring-up).
 - **Versionsverlauf:** [CHANGELOG.md](CHANGELOG.md).
 
 ## Danksagung
@@ -254,7 +254,7 @@ Die gesamte Arbeit an der Engine stammt von anderen. Dieses Repository ergänzt 
 - **[SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)**: SPIR-V zu Metal Shading Language.
 - **yuzu**, **deko3d**, **libvpx**, **stb_vorbis**, **libdeflate**: in der Danksagungsliste von upstream steht, was jedes beiträgt.
 
-`dm/third_party` enthält andere Projekte mit ihren Lizenzen ([Liste](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/dm/third_party/README.md)).
+`dm/third_party` enthält andere Projekte mit ihren Lizenzen ([Liste](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/dm/third_party/README.md)).
 
 ## Rechtliches
 

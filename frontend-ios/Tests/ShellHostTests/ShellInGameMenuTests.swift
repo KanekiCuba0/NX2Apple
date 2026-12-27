@@ -36,6 +36,7 @@ import ShellUI
         #expect(payload.suiteName == GameDefaults.suitePrefix + Fixtures.orbit)
         #expect(payload.items.map(\.env) == [
             "DM_OPMODE",
+            "DM_PICTURE_FIT",
             "DM_VIEWPORT_CUSTOM", "DM_VIEWPORT_SCALE", "DM_VIEWPORT_X", "DM_VIEWPORT_Y",
             "DM_ROTATION", "DM_SHOW_FPS", "DM_AUDIO_MIX", "DM_AUDIO_MUTE", "DM_METAL_HUD",
         ])
@@ -83,24 +84,20 @@ import ShellUI
         }
     }
 
-    @Test func pictureShapeRowStaysOnStartScreenNotInLiveMenu() throws {
-        let profileWithShapeJSON = """
+    @Test func nonLiveSettingStaysOnStartScreenNotInLiveMenu() throws {
+        let profileWithStartOnlyJSON = """
         {
           "schema": 1,
           "game": "01006F8002326000",
           "settings": [
             {"env":"DM_ROTATION","kind":"choice","section":"Game","label":"Rotation","note":"","default":"auto","options":[["auto","Automatic"],["landscape","Landscape"],["portrait","Portrait"]]},
-            {"env":"DM_SCREEN_ASPECT","kind":"choice","section":"Game","label":"Picture shape","note":"","default":"auto","options":[["auto","Match screen"],["portrait-full","Portrait full screen"],["1.43","iPhone Duo screen (1.43:1)"],["0","16:9 (Switch)"]]}
+            {"env":"DM_FPS_TARGET","kind":"choice","section":"Game","label":"Frame rate","note":"","default":"30","options":[["30","30 fps"],["60","60 fps"]]}
           ]
         }
         """
-        let profile = try LauncherProfile.parse(Data(profileWithShapeJSON.utf8))
+        let profile = try LauncherProfile.parse(Data(profileWithStartOnlyJSON.utf8))
         let payload = ShellInGameMenu.build(profile: profile, titleID: Fixtures.orbit, shellDefaults: [:])
         #expect(payload.items.map(\.env) == ["DM_ROTATION"])
-        let lprojPath = try #require(ShellStrings.bundle.path(forResource: "zh-Hans", ofType: "lproj"))
-        let zhBundle = try #require(Bundle(path: lprojPath))
-        #expect(ShellStrings.setting("Portrait full screen", bundle: zhBundle) == "竖框全面屏")
-        #expect(ShellStrings.setting("Taller shapes render more pixels and can increase GPU time and heat. Portrait full screen extends the portrait picture to the top of the screen past the Dynamic Island.", bundle: zhBundle) == "更高的画面比例会渲染更多像素，可能增加 GPU 耗时与发热。选择竖框全面屏时，竖屏画面会延伸至屏幕顶部并越过灵动岛。")
     }
 
     @Test func localizesMenuUsingBundle() throws {
@@ -126,7 +123,9 @@ import ShellUI
             #expect(fps.label == entry.fps)
             #expect(fps.label != "Frame-rate counter")
 
-            #expect(payload.items.first { $0.env == "DM_PICTURE_FIT" } == nil)
+            let picture = try #require(payload.items.first { $0.env == "DM_PICTURE_FIT" })
+            #expect(picture.label != "Picture")
+            #expect(picture.options?.first { $0[0] == "stretch" }?[1] != "Stretch")
 
             let audioMix = try #require(payload.items.first { $0.env == "DM_AUDIO_MIX" })
             #expect(audioMix.label != "Mix with other audio")
