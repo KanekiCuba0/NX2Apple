@@ -157,6 +157,8 @@ def load_upstream(repo: Path) -> ModuleType:
         _install_sighup_stub()
     if not hasattr(os, 'getuid'):
         os.getuid = lambda: 0  # type: ignore[attr-defined]
+    if os.name == 'nt':
+        _install_cdll_none_stub()
     path = repo / 'scripts' / 'build_ipa_from_nsp.py'
     if not path.is_file():
         raise SystemExit(f'no engine: {path} is missing. Run `python3 tools/engine.py sync` in the checkout first.')
@@ -185,8 +187,21 @@ def load_upstream(repo: Path) -> ModuleType:
         _Path = getattr(gm, 'Path', Path)
 
         def _split_games_dir(raw: str) -> list[str]:
+            import json as _json
+            s = str(raw or '')
+            if not s:
+                return []
+            if s.startswith('['):
+                try:
+                    items = _json.loads(s)
+                except ValueError:
+                    items = None
+                if isinstance(items, list) and all(isinstance(p, str) for p in items):
+                    return [p for p in items if p]
+            if (';' in s or ':' in s) and os.path.isdir(s):
+                return [s]
             out: list[str] = []
-            for semi in str(raw or '').split(';'):
+            for semi in s.split(';'):
                 parts = semi.split(':')
                 i = 0
                 while i < len(parts):
@@ -200,7 +215,11 @@ def load_upstream(repo: Path) -> ModuleType:
                         i += 1
             return out
 
-        gm.extra_dirs = lambda: [_Path(p) for p in _split_games_dir(os.environ.get('DM_GAMES_DIR', ''))]
+        gm.extra_dirs = lambda env=None: [
+            _Path(p) for p in _split_games_dir((os.environ if env is None else env).get('DM_GAMES_DIR', ''))
+        ]
+        if hasattr(gm, 'parse_games_dir'):
+            gm.parse_games_dir = lambda value: [_Path(p) for p in _split_games_dir(value)]
     return mod
 
 
@@ -245,6 +264,35 @@ def _install_fcntl_stub() -> None:
     fcntl.fcntl = lambda fd, cmd, arg=0: 0
     fcntl.ioctl = lambda fd, req, arg=0, mutate_flag=True: 0
     sys.modules['fcntl'] = fcntl
+
+
+def _install_cdll_none_stub() -> None:
+    """Prevent Windows `ctypes.CDLL(None)` TypeError in upstream macOS APFS helpers.
+
+    Upstream scripts probe macOS libc symbols via `ctypes.CDLL(None, use_errno=True)`
+    (e.g. `dmsh_mtlcache.py` at module import time and `pack_ipa.py:clone()`). On Windows
+    Python raises `TypeError: argument of type 'NoneType' is not iterable`. Returning an
+    empty stand-in object for `name is None` makes `getattr(..., 'clonefile', None)` return
+    `None` and direct attribute access raise `AttributeError`, falling back cleanly to
+    plain copies while leaving all real DLL loads untouched.
+
+    Use a callable wrapper rather than subclassing `ctypes.CDLL`, because `shim.py`'s
+    `sitecustomize.py` already replaces `ctypes.CDLL` with a function wrapper (`_cdll`).
+    """
+    if getattr(ctypes.CDLL, '_nspb_none_safe', False):
+        return
+    _orig_cdll = ctypes.CDLL
+
+    class _NullCDLL:
+        pass
+
+    def _cdll_none_safe(name, *args, **kwargs):
+        if name is None:
+            return _NullCDLL()
+        return _orig_cdll(name, *args, **kwargs)
+
+    _cdll_none_safe._nspb_none_safe = True  # type: ignore[attr-defined]
+    ctypes.CDLL = _cdll_none_safe  # type: ignore[misc]
 
 
 def _install_sighup_stub() -> None:
