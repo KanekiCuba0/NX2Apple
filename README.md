@@ -29,7 +29,7 @@ NX2Apple convierte tus propios juegos de Switch en apps para iPhone y iPad sin e
 
 El proyecto principal tiene dos launchers. El de macOS es SwiftUI y es el que se ve en los videos. El de Windows es Qt con PySide6 y comparte motor, textos y colores, pero su experiencia no era la misma.
 
-**Este fork existe para cerrar esa brecha.** La meta es que abrir la app en Windows se sienta igual que abrirla en Mac. Mismo layout, mismas proporciones, misma tipografía Manrope, mismo acento crema sobre negro y las mismas pantallas. El motor es el del proyecto principal, actualizado a la v1.5.7 (hotfix de Windows incluido). Este fork cambia la capa visual y de navegación de `frontend-qt/` y el progreso en tiempo real.
+**Este fork existe para cerrar esa brecha.** La meta es que abrir la app en Windows se sienta igual que abrirla en Mac. Mismo layout, mismas proporciones, misma tipografía Manrope, mismo acento crema sobre negro y las mismas pantallas. El motor es el del proyecto principal, actualizado a la v1.5.8 (hotfix de Windows incluido). Este fork cambia la capa visual y de navegación de `frontend-qt/` y el progreso en tiempo real.
 
 ## Qué cambia frente al proyecto principal
 
@@ -92,7 +92,7 @@ El `.bat` instala PySide6 y las dependencias de Python y abre la app sin consola
 La Release de este fork se compila en GitHub Actions, sin Mac:
 
 1. En tu copia del repo, ve a **Actions → Windows Release → Run workflow**.
-2. Escribe la versión, por ejemplo `v1.5.7-darkglass.1`, y ejecútalo.
+2. Escribe la versión, por ejemplo `v1.5.8-darkglass.1`, y ejecútalo.
 3. El workflow instala Python 3.12, PySide6 y PyInstaller en `windows-latest`, sincroniza el árbol del motor, empaqueta `NX2Apple.exe` con textos y fuentes dentro, mete el motor y las wheels en el zip y publica la Release con ese tag.
 
 También se dispara solo si empujas un tag `v*`. El workflow vive en `.github/workflows/windows-release.yml`.
