@@ -375,7 +375,7 @@ class MainWindow(QMainWindow):
         for sig_name, slot in (
             ('depsChanged', self._refresh_deps),
             ('repoChanged', self._refresh_all),
-            ('stagesChanged', self._refresh_stages),
+            ('stagesChanged', self._schedule_refresh_stages),
             ('runningChanged', self._refresh_running),
             ('logAppended', self._append_log),
             ('finished', self._on_finished),
@@ -1319,29 +1319,34 @@ class MainWindow(QMainWindow):
         self._update_coll_batch_refresh_btn()
         self._schedule_refresh_assessments()
 
-        # Rebuild horizontal strip
+        # Horizontal strip with card pooling: selecting a game used to destroy
+        # and recreate every card (artwork decode + layout) on each click.
+        # Reuse widgets by title_id, update state in place, drop only removed.
+        pool: dict[str, GameCardWidget] = getattr(self, '_card_pool', None) or {}
         while self.coll_strip_layout.count():
             it = self.coll_strip_layout.takeAt(0)
             w_old = it.widget()
-            if w_old:
+            if w_old and not isinstance(w_old, GameCardWidget):
                 w_old.hide()
                 w_old.setParent(None)
                 w_old.deleteLater()
 
         selected_card: GameCardWidget | None = None
         if not filtered:
+            for card in pool.values():
+                card.hide()
             no_lbl = QLabel(self.m.t('library.noResults'))
             no_lbl.setObjectName('noResultsTitle')
             no_lbl.setStyleSheet('font-size: 20px; font-weight: 800; color: #ffffff;')
             self.no_results_lbl = no_lbl
             self.coll_strip_layout.addWidget(no_lbl)
         else:
+            seen: set[str] = set()
             for g in filtered:
                 dot_c = style.GREEN if g.has_any_build else style.NEUTRAL_DOT
                 art = self.m.artwork.image_path(g.title_id, self.m.engine_path)
                 is_sel = sel is not None and g.title_id == sel.title_id
-                card = GameCardWidget(
-                    title_id=g.title_id,
+                state = dict(
                     title=g.name,
                     image_path=art,
                     selected=is_sel,
@@ -1354,16 +1359,42 @@ class MainWindow(QMainWindow):
                     has_ios=g.is_ready_for_ios,
                     missing=not g.has_any_build and (not (g.inputs.get('base') or []) or not os.path.exists((g.inputs.get('base') or [''])[0])),
                 )
+                card = pool.get(g.title_id)
+                if card is None:
+                    card = GameCardWidget(title_id=g.title_id, **state)
+                    card.clicked.connect(self._on_card_selected)
+                    card.setContextMenuPolicy(Qt.CustomContextMenu)
+                    card.customContextMenuRequested.connect(
+                        lambda pos, gg=g, cc=card: self._show_card_context_menu(gg, cc.mapToGlobal(pos))
+                    )
+                    card.doubleClicked.connect(self._on_card_double_clicked)
+                    card.navigateRequested.connect(self._on_card_keyboard_nav)
+                    pool[g.title_id] = card
+                else:
+                    # context menu must see the current game object
+                    try:
+                        card.customContextMenuRequested.disconnect()
+                    except (RuntimeError, TypeError):
+                        pass
+                    card.customContextMenuRequested.connect(
+                        lambda pos, gg=g, cc=card: self._show_card_context_menu(gg, cc.mapToGlobal(pos))
+                    )
+                    card.update_state(**state)
+                seen.add(g.title_id)
                 if is_sel:
                     selected_card = card
-                card.clicked.connect(self._on_card_selected)
-                card.setContextMenuPolicy(Qt.CustomContextMenu)
-                card.customContextMenuRequested.connect(
-                    lambda pos, gg=g, cc=card: self._show_card_context_menu(gg, cc.mapToGlobal(pos))
-                )
-                card.doubleClicked.connect(self._on_card_double_clicked)
-                card.navigateRequested.connect(self._on_card_keyboard_nav)
+                card.show()
                 self.coll_strip_layout.addWidget(card)
+            library_ids = {g.title_id for g in self.m.library.games}
+            for tid in [t for t in pool if t not in library_ids]:
+                stale = pool.pop(tid)
+                stale.hide()
+                stale.setParent(None)
+                stale.deleteLater()
+            for tid, card in pool.items():
+                if tid not in seen:
+                    card.hide()  # filtered out: keep pooled for instant return
+        self._card_pool = pool
         self.coll_strip_layout.addStretch(1)
         self.coll_viewport.sync_strip(
             ensure_visible=selected_card if self._ensure_selected_card_visible else None
@@ -5986,6 +6017,20 @@ class MainWindow(QMainWindow):
         self._stage_rows_sig = None
         self._refresh_stages()
 
+    def _schedule_refresh_stages(self) -> None:
+        # Realtime progress can emit many times per second; coalesce to one
+        # repaint per 40 ms (~25 fps, still poquito a poquito) instead of a
+        # full stage/header/activity refresh per engine line.
+        timer = getattr(self, '_stages_flush_timer', None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(40)
+            timer.timeout.connect(self._refresh_stages)
+            self._stages_flush_timer = timer
+        if not timer.isActive():
+            timer.start()
+
     def _refresh_stages(self, rebuild: bool = True) -> None:
         # Overall bar + percent (BuildProcessCard head). Rows are rebuilt
         # only when the visible stage set changes, so live progress lines
@@ -6002,9 +6047,12 @@ class MainWindow(QMainWindow):
         else:
             self.overall_title.setText(self.m.t('prog.overallTitle'))
         self.overall_pct.setText(f'{int(overall * 100)}%' if overall is not None else '')
-        self.overall_pct.setStyleSheet(
+        pct_style = (
             f'font-size: 13px; font-weight: 700; color: {style.GREEN};' if complete
             else 'font-size: 13px; font-weight: 600;')
+        if getattr(self, '_overall_pct_style', None) != pct_style:
+            self._overall_pct_style = pct_style
+            self.overall_pct.setStyleSheet(pct_style)  # setStyleSheet repolishes every call
         self.overall_bar.set_progress(overall, [] if single else segments, complete=complete)
         total = int(getattr(self.m, 'total_stages', 0) or 0)
         current = active.id if active is not None and active.id > 0 else (

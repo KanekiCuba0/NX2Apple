@@ -1,7 +1,9 @@
 """Custom QPainter widgets, inline vector icons, and card primitives aligned with Dark Glass tokens."""
 from __future__ import annotations
 
+import os
 import re
+from collections import OrderedDict
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
@@ -53,7 +55,9 @@ def apply_float_shadow(widget: QWidget) -> None:
     if widget.graphicsEffect() is not None:
         return
     shadow = QGraphicsDropShadowEffect(widget)
-    shadow.setBlurRadius(36.0)
+    # 24 vs 36: blur cost grows with radius squared; at this alpha/offset the
+    # difference is invisible on the dark glass, the repaint is not.
+    shadow.setBlurRadius(24.0)
     shadow.setOffset(0.0, 6.0)
     shadow.setColor(QColor(0, 0, 0, 128))
     widget.setGraphicsEffect(shadow)
@@ -190,8 +194,85 @@ def install_keyboard_focus_filter(target: QObject | None = None) -> KeyboardFocu
 # ---------------------------------------------------------------- inline monochrome SVG icons
 
 
+_SVG_PIXMAP_CACHE: OrderedDict[tuple[str, int, float], QPixmap] = OrderedDict()
+_ARTWORK_CACHE: OrderedDict[tuple[str, int, int, int], QPixmap] = OrderedDict()
+_ARTWORK_CACHE_MAX = 96
+
+
+def cached_artwork_pixmap(path: str, width: int, height: int) -> QPixmap | None:
+    """Artwork decoded and smooth-scaled ONCE to its exact display size (2x for
+    HiDPI), centre-cropped like the paint code did. Painting then blits 1:1
+    instead of rescaling a full-resolution banner on every hover/scroll/frame,
+    which was the main library jank. Same pixels, same crop, cached by
+    path+mtime+size so a replaced banner still refreshes."""
+    if not path or width <= 0 or height <= 0:
+        return None
+    try:
+        mtime = os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+    key = (path, mtime, width, height)
+    hit = _ARTWORK_CACHE.get(key)
+    if hit is not None:
+        _ARTWORK_CACHE.move_to_end(key)
+        return hit
+    pm = QPixmap(path)
+    if pm.isNull():
+        return None
+    tw, th = width * 2, height * 2
+    scaled = pm.scaled(tw, th, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+    x = max(0, (scaled.width() - tw) // 2)
+    y = max(0, (scaled.height() - th) // 2)
+    out = scaled.copy(x, y, tw, th)
+    out.setDevicePixelRatio(2.0)
+    _ARTWORK_CACHE[key] = out
+    while len(_ARTWORK_CACHE) > _ARTWORK_CACHE_MAX:
+        _ARTWORK_CACHE.popitem(last=False)
+    return out
+
+
+def cached_scaled_pixmap(path: str, max_width: int) -> QPixmap | None:
+    """Full-aspect artwork capped at max_width device px (hero banner): the
+    paint crop/focal point stays identical, the source it rescales per frame
+    is just no longer a multi-megapixel original."""
+    if not path:
+        return None
+    try:
+        mtime = os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+    key = (path, mtime, max_width, 0)
+    hit = _ARTWORK_CACHE.get(key)
+    if hit is not None:
+        _ARTWORK_CACHE.move_to_end(key)
+        return hit
+    pm = QPixmap(path)
+    if pm.isNull():
+        return None
+    if pm.width() > max_width:
+        pm = pm.scaledToWidth(max_width, Qt.SmoothTransformation)
+    _ARTWORK_CACHE[key] = pm
+    while len(_ARTWORK_CACHE) > _ARTWORK_CACHE_MAX:
+        _ARTWORK_CACHE.popitem(last=False)
+    return pm
+
+
 def render_svg_pixmap(svg_markup: str, size: int, *, dpr: float = 2.0) -> QPixmap:
-    """Render an inline monochrome SVG string to a crisp HiDPI QPixmap."""
+    """Render an inline monochrome SVG string to a crisp HiDPI QPixmap (cached:
+    the same icons are requested on every card/refresh)."""
+    cache_key = (svg_markup, size, dpr)
+    hit = _SVG_PIXMAP_CACHE.get(cache_key)
+    if hit is not None:
+        _SVG_PIXMAP_CACHE.move_to_end(cache_key)
+        return hit
+    pm = _render_svg_pixmap_uncached(svg_markup, size, dpr=dpr)
+    _SVG_PIXMAP_CACHE[cache_key] = pm
+    while len(_SVG_PIXMAP_CACHE) > 128:
+        _SVG_PIXMAP_CACHE.popitem(last=False)
+    return pm
+
+
+def _render_svg_pixmap_uncached(svg_markup: str, size: int, *, dpr: float = 2.0) -> QPixmap:
     px = max(1, int(round(size * dpr)))
     pm = QPixmap(px, px)
     pm.setDevicePixelRatio(dpr)
@@ -1096,6 +1177,7 @@ class HeroBannerWidget(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setAttribute(Qt.WA_OpaquePaintEvent, True)  # paint fills every pixel
         self.setMinimumHeight(250)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self._pixmap: QPixmap | None = None
@@ -1276,11 +1358,7 @@ class HeroBannerWidget(QWidget):
         new_img = image_path or ''
         if new_img != self._image_path:
             self._image_path = new_img
-            if new_img:
-                pm = QPixmap(new_img)
-                self._pixmap = pm if not pm.isNull() else None
-            else:
-                self._pixmap = None
+            self._pixmap = cached_scaled_pixmap(new_img, 1920) if new_img else None
         self.update()
 
     def paintEvent(self, _event) -> None:
@@ -1379,11 +1457,10 @@ class GameCardWidget(QWidget):
         self._hovered = False
         self._pressed = False
         self._show_focus_ring = False
-        self._pixmap: QPixmap | None = None
-        if image_path:
-            pm = QPixmap(image_path)
-            if not pm.isNull():
-                self._pixmap = pm
+        self._image_path = image_path or ''
+        self._pixmap: QPixmap | None = (
+            cached_artwork_pixmap(image_path, self.ART_W, self.ART_H) if image_path else None
+        )
         self._fallback_icon = (
             None if self._pixmap is not None
             else render_svg_pixmap(svg_gamepad(style.MUTED), 30)
@@ -1394,6 +1471,46 @@ class GameCardWidget(QWidget):
         self.setAccessibleName(title)
         if self.status_text:
             self.setAccessibleDescription(self.status_text)
+
+    def update_state(self, *, title: str, image_path: str | None, selected: bool,
+                     dot_color: str, is_switch2: bool, switch2_label: str,
+                     built: bool, building: bool, queued: bool, has_ios: bool,
+                     missing: bool) -> None:
+        """Refresh a reused card in place (library strip pooling): no widget
+        churn, no artwork re-decode unless the image actually changed."""
+        changed = (
+            self.title != title or self.selected != selected
+            or self.dot_color != dot_color or self.is_switch2 != is_switch2
+            or self.switch2_label != switch2_label or self.built != built
+            or self.building != building or self.queued != queued
+            or self.has_ios != has_ios or self.missing != missing
+            or self._image_path != (image_path or '')
+        )
+        if not changed:
+            return
+        self.title = title
+        self.selected = selected
+        self.dot_color = dot_color
+        self.is_switch2 = is_switch2
+        self.switch2_label = switch2_label
+        self.built = built
+        self.building = building
+        self.queued = queued
+        self.has_ios = has_ios
+        self.missing = missing
+        self.status_text, self._chip_color = self._resolve_chip('', '')
+        if self._image_path != (image_path or ''):
+            self._image_path = image_path or ''
+            self._pixmap = (
+                cached_artwork_pixmap(image_path, self.ART_W, self.ART_H) if image_path else None
+            )
+            self._fallback_icon = (
+                None if self._pixmap is not None
+                else render_svg_pixmap(svg_gamepad(style.MUTED), 30)
+            )
+        self.setAccessibleName(title)
+        self.setAccessibleDescription(self.status_text)
+        self.update()
 
     def _resolve_chip(self, status_text: str, status_kind: str) -> tuple[str, str]:
         """Chip text + colour, mirroring LibraryArtworkState.chipKey/color: attention
@@ -1787,9 +1904,20 @@ class SegmentedProgressBar(QWidget):
         self._timer.timeout.connect(self._tick)
 
     def set_progress(self, value: float | None, segments: list[tuple[float, float | None, str]], *, complete: bool = False) -> None:
+        new_value = None if value is None else min(max(value, 0.0), 1.0)
+        new_segments = list(segments)
+        # Live progress emits far more often than a pixel changes: skip the
+        # repaint when nothing visible moved (sub-pixel fraction included).
+        def _key(v: float | None) -> int:
+            return -1 if v is None else round(v * 2000)
+        if (bool(complete) == self._complete and _key(new_value) == _key(self._value)
+                and len(new_segments) == len(self._segments)
+                and all(w1 == w2 and _key(f1) == _key(f2) and s1 == s2
+                        for (w1, f1, s1), (w2, f2, s2) in zip(new_segments, self._segments))):
+            return
         self._complete = bool(complete)
-        self._value = None if value is None else min(max(value, 0.0), 1.0)
-        self._segments = list(segments)
+        self._value = new_value
+        self._segments = new_segments
         indeterminate = self._value is None or any(
             state == 'running' and frac is None for _w, frac, state in self._segments)
         if indeterminate and self.isVisible():
@@ -1992,7 +2120,10 @@ class BuildIconReveal(QWidget):
         self.update()
 
     def set_progress(self, progress: float, outcome: str = '') -> None:
-        self._progress = min(max(progress, 0.0), 1.0)
+        new = min(max(progress, 0.0), 1.0)
+        if outcome == self._outcome and round(new * self._size) == round(self._progress * self._size):
+            return  # reveal edge has not moved a pixel
+        self._progress = new
         self._outcome = outcome
         self.update()
 
