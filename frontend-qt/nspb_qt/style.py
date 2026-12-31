@@ -5,12 +5,12 @@ import os
 import sys
 
 # Surface & border tokens (aligned with frontend/design-tokens/tokens.json)
-BG = '#0e0e0f'
-SURFACE = '#1a1a1c'          # color.surface (card, sheet, dialog)
-CARD = '#1a1a1c'
-SURFACE_RAISED = '#202023'
+BG = '#070807'
+SURFACE = '#101110'          # color.surface (card, sheet, dialog)
+CARD = '#101110'
+SURFACE_RAISED = '#161716'
 CARD_HOVER = '#222225'
-BORDER = '#2a2a2d'
+BORDER = '#1e201e'
 CARD_EDGE = BORDER
 HAIRLINE = 'rgba(255, 255, 255, 0.06)'
 SEPARATOR = 'rgba(255, 255, 255, 0.10)'
@@ -43,12 +43,12 @@ NEUTRAL_DOT = '#91949c'     # LauncherPalette.unbuilt
 
 # Four converged corner radii (tokens.json radius: chip / card / sheet / control)
 RADIUS_CHIP = 6
-RADIUS_CARD = 12
+RADIUS_CARD = 14
 RADIUS_SHEET = 16
 RADIUS_CONTROL = 18
 
 # Secondary button / menu / pop-up fill (LauncherPalette.secondaryFill/Hover/Pressed/Border)
-BTN = '#202023'
+BTN = '#171916'
 BTN_HOVER = '#2a2a2e'
 BTN_PRESSED = '#353539'
 BTN_EDGE = 'rgba(255, 255, 255, 0.10)'
@@ -57,9 +57,9 @@ SECONDARY_HOVER = BTN_HOVER
 SECONDARY_PRESSED = BTN_PRESSED
 FIELD = BTN
 # LauncherSegmented track + inactive text (white 75% as a solid)
-TRACK = '#242427'
+TRACK = '#151713'
 SEGMENT_TRACK = TRACK
-SEGMENT_TEXT = '#bfbfbf'
+SEGMENT_TEXT = '#a3a8a0'
 CONTROL_HEIGHT = 36         # control.height: every button/dropdown row
 CARD_ART_RADIUS = 5         # LibraryCardLayout.radius
 CARD_ASPECT = 1.8           # LibraryCardLayout.aspect
@@ -255,6 +255,16 @@ QFrame#card {{
     border: 1px solid {HAIRLINE};
     border-radius: {RADIUS_CARD}px;
 }}
+QFrame#statusCard {{
+    background: {SURFACE_RAISED};
+    border: 1px solid {HAIRLINE};
+    border-radius: {RADIUS_CARD}px;
+}}
+QFrame#choiceCard {{
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: {RADIUS_CARD}px;
+}}
 QFrame#subcard {{
     background: {SURFACE_RAISED};
     border: 1px solid {HAIRLINE};
@@ -302,7 +312,7 @@ QLabel {{
     color: {TEXT};
 }}
 QLabel#pageTitle {{
-    font-size: 25pt;
+    font-size: 28pt;
     font-weight: 800;
     color: {TEXT};
 }}
@@ -341,7 +351,7 @@ QPushButton {{
     background: {BTN};
     color: {TEXT};
     border: 1px solid {BTN_EDGE};
-    border-radius: {RADIUS_CONTROL}px;
+    border-radius: 8px;
     padding: 6px 16px;
     min-height: 22px;
     font-weight: 600;
@@ -592,6 +602,12 @@ QPushButton#dangerOutline:disabled {{
     color: rgba(255, 107, 102, 0.40);
     border-color: rgba(255, 107, 102, 0.25);
 }}
+QPushButton#amberPill {{
+    background: {AMBER}; color: #000000; border: 1px solid transparent;
+    border-radius: {RADIUS_CONTROL}px; padding: 8px 22px; min-height: 24px;
+    font-size: 10pt; font-weight: 800; outline: none;
+}}
+QPushButton#amberPill:hover {{ background: #ffd35c; }}
 QPushButton#glassPill {{
     background: rgba(255, 255, 255, 0.07);
     color: {TEXT};
@@ -775,6 +791,16 @@ QPlainTextEdit {{
 }}
 QPlainTextEdit:focus {{
     border: 1px solid rgba(255, 240, 214, 0.45);
+}}
+QPlainTextEdit#buildLog {{
+    background: {BG};
+    color: #c7c7cc;
+    border: 1px solid {HAIRLINE};
+    border-radius: {RADIUS_CARD}px;
+    padding: 12px;
+    font-family: {MONO};
+    font-size: 8.5pt;
+    line-height: 1.45;
 }}
 QProgressBar {{
     background: rgba(255, 255, 255, 0.10);

@@ -144,7 +144,7 @@ class MacParityUiTests(unittest.TestCase):
     def test_stop_build_is_red_outline_and_log_row(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             m, w = self._window(Path(td))
-            self.assertEqual(w.build_stop_btn.objectName(), 'dangerOutline')
+            self.assertEqual(w.build_stop_btn.objectName(), 'amberPill')
             self.assertTrue(w.log_toggle_btn.text().startswith(m.t('build.log')))
             self.assertEqual(w.log_group.title_label.text(), m.t('section.log'))
             self.assertEqual(w.coll_supported_btn.text(), m.t('supported.title'))
@@ -164,9 +164,9 @@ class MacParityUiTests(unittest.TestCase):
             w._refresh_stages()
             visible = [st.name for st, _i, _d, _p in w._stage_rows]
             self.assertEqual(visible, ['extract v0', 'shader split'])
-            self.assertFalse(w.show_all_steps_btn.isHidden())
-            # Mac BuildProcessRows: detail only on the running row while building
-            self.assertEqual(w._stage_rows[0][2].text(), '')
+            # .4 Mac video: no Show-all-steps button, done detail stays visible
+            self.assertTrue(w.show_all_steps_btn.isHidden())
+            self.assertEqual(w._stage_rows[0][2].text(), '19,016 files')
             w._toggle_show_all_steps()
             visible = [st.name for st, _i, _d, _p in w._stage_rows]
             self.assertEqual(len(visible), 3)
@@ -177,6 +177,62 @@ class MacParityUiTests(unittest.TestCase):
             self.assertTrue(not w.stage_badge.isHidden())
             self.assertEqual(w.overall_pct.text(), '100%')
 
+
+    def test_audit_hero_radio_minibars_output_queue_log(self) -> None:
+        from nspb_qt.model import Stage
+        with tempfile.TemporaryDirectory() as td:
+            m, w = self._window(Path(td))
+            # Hero: one status chip, no extra chips, Manage labelled beside
+            # the cream primary.
+            w.hero.set_data(
+                title_id='010015100B514000', title='Wonder', subtitle='',
+                status_text=m.t('library.chip.notBuilt'), status_color='#ffc73d',
+                primary_label=m.t('library.setUpBuild'), primary_enabled=True,
+                manage_label=m.t('library.manage'), image_path=None,
+                is_switch2=True, update_badge_text='1.5.8',
+                unverified_label='unverified')
+            self.assertFalse(w.hero.status_chip.isHidden())
+            self.assertTrue(w.hero.unverified_chip.isHidden())
+            self.assertTrue(w.hero.sw2_badge.isHidden())
+            self.assertTrue(w.hero.update_badge.isHidden())
+            self.assertEqual(w.hero.manage_btn.text(), m.t('library.manage'))
+            self.assertFalse(w.hero.manage_btn.isHidden())
+            self.assertEqual(w.hero.primary_btn.objectName(), 'heroPlay')
+            # Jugar en: radios, not checks.
+            w._refresh_target()
+            for parts in (w._target_pc_parts, w._target_ios_parts):
+                self.assertTrue(parts['radio_mode'])
+                self.assertFalse(parts['radio'].isHidden())
+                self.assertTrue(parts['check'].isHidden())
+            # Status cards under the build title + mini-bar per stage.
+            m.base_path = str(Path(td) / 'Game.nsp')
+            m.out_dir = str(Path(td) / 'out')
+            m.total_stages = 3
+            m.stages = [
+                Stage('extract', 'done', '', 100, 1),
+                Stage('shaders', 'running', '', 50, 2),
+                Stage('pack', 'pending', '', 0, 3),
+            ]
+            m.running = True
+            w._refresh_stages()
+            self.assertEqual(len(w._stage_bars), len(w._stage_rows))
+            self.assertTrue(all(b.height() == 4 for b in w._stage_bars))
+            self.assertAlmostEqual(w._stage_bars[1]._value, 0.5)
+            self.assertTrue(all(w._status_card_values[k].text()
+                                for k in ('target', 'progress', 'output')))
+            # Salida + its footer stay visible while building, footer names it.
+            w.running_setup.setChecked(False)
+            w._refresh_build_inputs()
+            self.assertFalse(w.destination_group.isHidden())
+            self.assertFalse(w.destination_group.footer_label.isHidden())
+            w._refresh_running()
+            self.assertEqual(w.footer.text(), m.t('status.output', m.out_dir))
+            self.assertEqual(w.build_btn.objectName(), 'amberPill')
+            # Cola / registro estilo Mac.
+            self.assertEqual(w.queue_card.stop_btn.objectName(), 'amberPill')
+            self.assertEqual(w.queue_card.select_btn.objectName(), 'glassPill')
+            self.assertEqual(w.log.objectName(), 'buildLog')
+            self.assertEqual(w.copy_log_btn.objectName(), 'glassPill')
 
 @unittest.skipUnless(HAS_QTCORE, 'model imports PySide6.QtCore')
 class JsonProgressRealtimeTests(unittest.TestCase):

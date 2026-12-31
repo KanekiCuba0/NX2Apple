@@ -70,7 +70,7 @@ class StyleTokenContractTests(unittest.TestCase):
         rf_src = (QT_DIR / 'nspb_qt' / 'refresh_flow.py').read_text(encoding='utf-8')
 
         self.assertNotIn('setFixedWidth(184)', ui_src)
-        self.assertNotIn('new_build_btn', ui_src)
+        self.assertIn('new_build_btn', ui_src)  # Mac top bar: + Nueva compilación
         self.assertNotIn('🎮', ui_src)
         self.assertNotIn("f'[{plat_name}]'", rf_src)
 

@@ -723,7 +723,7 @@ class LauncherSwitch(QWidget):
         super().__init__(parent)
         self._checked = bool(checked)
         self._show_focus_ring = False
-        self.setFixedSize(46, 28)
+        self.setFixedSize(42, 26)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
 
@@ -809,7 +809,7 @@ class LauncherSegmented(QWidget):
     """Capsule segmented control matching SwiftUI's LauncherSegmented (cream active pill + keyboard focus)."""
 
     changed = Signal(str)
-    _VISUAL_H = 36  # control.height; pill is height-6 inside padding 3 (LauncherSegmented)
+    _VISUAL_H = 34  # control.height; pill is height-6 inside padding 3 (LauncherSegmented)
     _RING = 0.0
     _PAD = 3.0
     _GAP = 2.0
@@ -920,8 +920,7 @@ class LauncherSegmented(QWidget):
         sum_w = sum(widths)
 
         if avail_w >= total:
-            extra = (avail_w - total) / len(widths)
-            seg_widths = [w + extra for w in widths]
+            seg_widths = [inner_avail / len(widths)] * len(widths)
         else:
             scale = inner_avail / max(1.0, sum_w)
             seg_widths = [max(32.0, w * scale) for w in widths]
@@ -1194,7 +1193,9 @@ class HeroBannerWidget(QWidget):
         lay.setSpacing(10)
         lay.addStretch(1)
 
-        # Status + Switch 2 + update badge row
+        # One status chip only (Mac hero): Switch 2 / unverified / update
+        # badges are kept as data holders for callers but never shown as
+        # extra chips crowding the hero.
         status_row = QHBoxLayout()
         status_row.setSpacing(8)
         # Mac hero status chip: dark pill, coloured dot, amber/neutral outline
@@ -1230,7 +1231,7 @@ class HeroBannerWidget(QWidget):
         # Refresh action uses translucent secondary glass pill so primary_btn stays the sole solid cream CTA
         self.refresh_btn = QPushButton('')
         self.refresh_btn.setObjectName('heroSecondary')
-        self.refresh_btn.setFixedHeight(44)
+        self.refresh_btn.setFixedHeight(48)
         self.refresh_btn.setCursor(Qt.PointingHandCursor)
         self.refresh_btn.clicked.connect(self.refreshClicked.emit)
         self.refresh_btn.hide()
@@ -1242,9 +1243,6 @@ class HeroBannerWidget(QWidget):
         self.batch_refresh_btn.hide()
 
         status_row.addWidget(self.status_chip)
-        status_row.addWidget(self.unverified_chip)
-        status_row.addWidget(self.sw2_badge)
-        status_row.addWidget(self.update_badge)
         status_row.addStretch(1)
         lay.addLayout(status_row)
 
@@ -1278,17 +1276,18 @@ class HeroBannerWidget(QWidget):
         self.primary_btn.setCursor(Qt.PointingHandCursor)
         self.primary_btn.clicked.connect(self.primaryClicked.emit)
 
-        # Manage is a circular ellipsis-only button (ellipsis.circle on Mac)
-        self.manage_btn = QPushButton('⋯')
+        # Manage carries its visible label as a glass pill right beside the
+        # cream primary (Compilar/Jugar), same height, never an icon-only ⋯.
+        self.manage_btn = QPushButton('')
         self.manage_btn.setObjectName('heroSecondary')
-        self.manage_btn.setFixedSize(36, 36)
-        self.manage_btn.setStyleSheet('font-size: 16pt; font-weight: 400; padding: 0px;')
+        self.manage_btn.setMinimumWidth(132)
+        self.manage_btn.setFixedHeight(48)
         self.manage_btn.setCursor(Qt.PointingHandCursor)
         self.manage_btn.clicked.connect(lambda: self.manageClicked.emit(self.manage_btn))
 
         act_row.addWidget(self.primary_btn)
-        act_row.addWidget(self.refresh_btn)
         act_row.addWidget(self.manage_btn)
+        act_row.addWidget(self.refresh_btn)
         act_row.addStretch(1)
         lay.addLayout(act_row)
 
@@ -1327,7 +1326,7 @@ class HeroBannerWidget(QWidget):
         )
         self.status_chip.setVisible(bool(status_text))
         self.unverified_chip.setText(unverified_label)
-        self.unverified_chip.setVisible(bool(unverified_label))
+        self.unverified_chip.hide()  # no extra chips in the hero
         if primary_icon == 'hammer':
             self.primary_btn.setIcon(render_svg_icon(svg_hammer(style.ACCENT_INK), 16))
             self.primary_btn.setIconSize(QSize(16, 16))
@@ -1335,14 +1334,15 @@ class HeroBannerWidget(QWidget):
             self.primary_btn.setIcon(QIcon())
         self.primary_btn.setText(primary_label)
         self.primary_btn.setEnabled(primary_enabled)
-        self.manage_btn.setText('⋯')
+        self.manage_btn.setText(manage_label)
+        self.manage_btn.setVisible(bool(manage_label))
         self.manage_btn.setToolTip(manage_label)
         self.manage_btn.setAccessibleName(manage_label)
         self.sw2_badge.setText(switch2_label)
-        self.sw2_badge.setVisible(is_switch2)
+        self.sw2_badge.hide()  # no extra chips in the hero
 
         self.update_badge.setText(update_badge_text)
-        self.update_badge.setVisible(bool(update_badge_text))
+        self.update_badge.hide()  # refresh action carries this, not a chip
 
         self.refresh_btn.setText(refresh_label)
         self.refresh_btn.setEnabled(refresh_enabled)
@@ -1890,13 +1890,13 @@ class SegmentedProgressBar(QWidget):
     segment renders the calm indeterminate shimmer Mac shows while a stage counts
     nothing yet. value is the overall 0..1 fraction (None = indeterminate)."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, height: int = 8) -> None:
         super().__init__(parent)
         self._value: float | None = None
         self._complete = False
         self._segments: list[tuple[float, float | None, str]] = []
         self._phase = 0.0
-        self.setFixedHeight(8)
+        self.setFixedHeight(max(3, int(height)))  # 8 overall, 4 per-stage mini
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         from PySide6.QtCore import QTimer
         self._timer = QTimer(self)

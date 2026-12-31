@@ -213,8 +213,6 @@ def ios_screenshot_env_line(lang: Lang) -> str:
 
 
 WINDOWS_TEXT_EXEMPT_KEYS: frozenset[str] = frozenset({
-    'build.mac',
-    'build.macNote',
     'target.macDone',
     'msg.macAppDone',
     'target.tip',

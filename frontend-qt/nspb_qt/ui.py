@@ -505,7 +505,7 @@ class MainWindow(QMainWindow):
     def _build_top_bar(self) -> TopBarFrame:
         bar = TopBarFrame()
         bar.setObjectName('topBar')
-        bar.setFixedHeight(64)
+        bar.setFixedHeight(52)
         row = QHBoxLayout(bar)
         row.setContentsMargins(20, 0, 14, 0)
         row.setSpacing(12)
@@ -529,7 +529,12 @@ class MainWindow(QMainWindow):
         self.title_label = QLabel('NX2Apple')
         self.title_label.setStyleSheet('font-size: 16pt; font-weight: 800; color: #ffffff;')
         self.title_label.setMinimumWidth(0)
-        left_lay.addWidget(self.title_label)
+        brand_col = QVBoxLayout(); brand_col.setContentsMargins(0,0,0,0); brand_col.setSpacing(0)
+        brand_col.addWidget(self.title_label)
+        self.brand_sub = QLabel('— by nxnative')
+        self.brand_sub.setStyleSheet('font-size: 9px; color: #8a8a8a;')
+        brand_col.addWidget(self.brand_sub)
+        left_lay.addLayout(brand_col)
         left_lay.addStretch(1)
         row.addWidget(left_slot, 1)
 
@@ -543,6 +548,7 @@ class MainWindow(QMainWindow):
             [
                 ('library', self.m.t('nav.library')),
                 ('builds', self.m.t('nav.builds')),
+                ('settings', self.m.t('nav.settings')),
             ],
             selected='library',
             hit_vpad=8,
@@ -598,6 +604,7 @@ class MainWindow(QMainWindow):
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(handler)
             setattr(self, attr, btn)
+            btn.hide()
             right_lay.addWidget(btn)
 
         self.settings_btn = QPushButton('')
@@ -609,7 +616,14 @@ class MainWindow(QMainWindow):
         self.settings_btn.setAccessibleName(self.m.t('nav.settings'))
         self.settings_btn.setCursor(Qt.PointingHandCursor)
         self.settings_btn.clicked.connect(lambda: self._switch_page('settings'))
+        self.settings_btn.hide()
         right_lay.addWidget(self.settings_btn)
+        self.new_build_btn = QPushButton('+ ' + self.m.t('library.newBuild'))
+        self.new_build_btn.setObjectName('glassPill')
+        self.new_build_btn.setFixedHeight(36)
+        self.new_build_btn.setCursor(Qt.PointingHandCursor)
+        self.new_build_btn.clicked.connect(lambda: self._switch_page('builds'))
+        right_lay.addWidget(self.new_build_btn)
 
         self.update_btn = QPushButton('')
         self.update_btn.setObjectName('creamPill')
@@ -684,7 +698,7 @@ class MainWindow(QMainWindow):
         self.settings_page.setVisible(page_id == 'settings')
         self.stack.setCurrentIndex(0)
         self.scroll.verticalScrollBar().setValue(0)
-        self.nav_seg.set_selected(page_id if page_id in ('library', 'builds') else '')
+        self.nav_seg.set_selected(page_id)
         is_settings = page_id == 'settings'
         target_btn_name = 'iconBtnActive' if is_settings else 'iconBtn'
         self.settings_btn.setIcon(
@@ -915,7 +929,7 @@ class MainWindow(QMainWindow):
 
         chead = QHBoxLayout()
         chead.setSpacing(14)
-        self.coll_title_lbl = QLabel(self.m.t('library.recent'))
+        self.coll_title_lbl = QLabel(self.m.t('library.collection'))
         self.coll_title_lbl.setStyleSheet('font-size: 20px; font-weight: 800;')
         chead.addWidget(self.coll_title_lbl)
         chead.addStretch(1)
@@ -1227,7 +1241,8 @@ class MainWindow(QMainWindow):
             )
             for _w in (self.hero.manage_btn, self.hero.refresh_btn,
                        self.hero.batch_refresh_btn, self.hero.refresh_note_lbl,
-                       self.hero.update_badge, self.hero.dot, self.hero.status_lbl):
+                       self.hero.update_badge, self.hero.unverified_chip,
+                       self.hero.sw2_badge, self.hero.dot, self.hero.status_lbl):
                 _w.hide()
         elif sel:
             is_sel_building = bool(self.m.running and self.m.build_key.upper() == sel.title_id.upper())
@@ -2195,7 +2210,7 @@ class MainWindow(QMainWindow):
 
     def _build_builds_page(self) -> QWidget:
         body = CenteredColumnWidget(
-            max_width=920,
+            max_width=780,
             min_h_margin=28,
             top_margin=28,
             bottom_margin=36,
@@ -2268,6 +2283,10 @@ class MainWindow(QMainWindow):
 
         # Card 4.5: Build Queue Card
         self.queue_card = bq.BuildQueueCard(self.m, self.m.build_queue)
+        # Mac queue row actions: cream start (already), glass select, amber
+        # stop (Detener amarillo), quiet ghost clear/cancel.
+        self.queue_card.stop_btn.setObjectName('amberPill')
+        self.queue_card.select_btn.setObjectName('glassPill')
         self.queue_card.selectGamesRequested.connect(self._open_queue_select_dialog)
         self.body_col.addWidget(self.queue_card)
 
@@ -2893,9 +2912,11 @@ class MainWindow(QMainWindow):
         arrow = '▾' if self._options_expanded else '▸'
         self.opt_toggle_btn.setText(f"{arrow}  {self.m.t('build.options')}")
 
-    def _choice_card(self, icon_svg, title: str, note: str, *, corner: str = '') -> tuple[QFrame, dict]:
-        """Mac Play on / Install kind card: icon, title, note, cream check
-        top-right when selected. Click handling is wired by the caller."""
+    def _choice_card(self, icon_svg, title: str, note: str, *, corner: str = '',
+                     radio: bool = False) -> tuple[QFrame, dict]:
+        """Mac Play on / Install kind card: icon, title, note, and top-right
+        a radio (Jugar en: Este PC / iPhone) or the cream check (install
+        kind). Click handling is wired by the caller."""
         card = QFrame()
         card.setObjectName('choiceCard')
         card.setCursor(Qt.PointingHandCursor)
@@ -2918,6 +2939,12 @@ class MainWindow(QMainWindow):
             'font-size: 13px; font-weight: 800;')
         check.hide()
         top.addWidget(check)
+        radio_lbl = QLabel('')
+        radio_lbl.setFixedSize(22, 22)
+        radio_lbl.setAlignment(Qt.AlignCenter)
+        radio_lbl.setAccessibleName(title)
+        radio_lbl.hide()
+        top.addWidget(radio_lbl)
         lay.addLayout(top)
         lay.addSpacing(14)
         title_lbl = QLabel(title)
@@ -2927,8 +2954,11 @@ class MainWindow(QMainWindow):
         note_lbl.setObjectName('muted')
         note_lbl.setWordWrap(True)
         lay.addWidget(note_lbl)
+        if radio:
+            card.setFocusPolicy(Qt.StrongFocus)
         return card, {'icon': icon, 'title': title_lbl, 'note': note_lbl,
-                      'check': check, 'corner': corner_lbl}
+                      'check': check, 'corner': corner_lbl,
+                      'radio': radio_lbl, 'radio_mode': radio}
 
     @staticmethod
     def _style_choice_card(card: QFrame, parts: dict, selected: bool, enabled: bool = True) -> None:
@@ -2937,7 +2967,24 @@ class MainWindow(QMainWindow):
         card.setStyleSheet(
             f'QFrame#choiceCard {{ background: {bg}; border: 1px solid {border};'
             ' border-radius: 12px; }')
-        parts['check'].setVisible(selected)
+        if parts.get('radio_mode'):
+            # Radio: cream ring with filled centre when chosen, hollow ring
+            # otherwise (never a check on the Jugar en cards).
+            parts['check'].hide()
+            radio = parts['radio']
+            radio.setText('●' if selected else '')
+            radio.setStyleSheet(
+                f'color: {style.ACCENT_INK}; background: {style.ACCENT};'
+                'border: 2px solid ' + style.ACCENT + '; border-radius: 11px;'
+                'font-size: 10px; font-weight: 800;'
+                if selected else
+                'color: transparent; background: transparent;'
+                'border: 2px solid rgba(255,255,255,0.35); border-radius: 11px;'
+                'font-size: 10px;')
+            radio.show()
+            card.setProperty('selected', bool(selected))
+        else:
+            parts['check'].setVisible(selected)
         parts['corner'].setVisible(bool(parts['corner'].text()))
         card.setEnabled(enabled)
 
@@ -2950,9 +2997,9 @@ class MainWindow(QMainWindow):
         rp_lay.setContentsMargins(18, 14, 18, 14)
         rp_lay.setSpacing(14)
         self.target_pc_card, self._target_pc_parts = self._choice_card(
-            svg_monitor, self.m.t('build.mac'), self.m.t('build.macNote'))
+            svg_monitor, self.m.t('build.mac'), self.m.t('build.macNote'), radio=True)
         self.target_ios_card, self._target_ios_parts = self._choice_card(
-            svg_phone, self.m.t('build.ios'), self.m.t('build.iosNote'))
+            svg_phone, self.m.t('build.ios'), self.m.t('build.iosNote'), radio=True)
         for card, target in ((self.target_pc_card, 'mac-app'), (self.target_ios_card, 'ios')):
             card.mousePressEvent = lambda _ev, tt=target: self._select_target(tt)  # type: ignore[method-assign]
             rp_lay.addWidget(card, 1)
@@ -3710,6 +3757,30 @@ class MainWindow(QMainWindow):
         self.build_status_line = ElidedLabel('')
         self.build_status_line.setObjectName('muted')
         col.addWidget(self.build_status_line)
+        # Mac status cards under the title: Jugar en / Progreso / Destino,
+        # quiet raised cards with a caption over the live value.
+        self.build_status_cards = QWidget()
+        cards_row = QHBoxLayout(self.build_status_cards)
+        cards_row.setContentsMargins(0, 6, 0, 0)
+        cards_row.setSpacing(10)
+        self._status_card_values: dict[str, QLabel] = {}
+        self._status_card_captions: dict[str, QLabel] = {}
+        for key in ('target', 'progress', 'output'):
+            card = QFrame()
+            card.setObjectName('statusCard')
+            cl = QVBoxLayout(card)
+            cl.setContentsMargins(12, 8, 12, 8)
+            cl.setSpacing(1)
+            cap = QLabel('')
+            cap.setObjectName('faint')
+            val = ElidedLabel('')
+            val.setStyleSheet('font-size: 13px; font-weight: 700;')
+            cl.addWidget(cap)
+            cl.addWidget(val)
+            cards_row.addWidget(card, 1)
+            self._status_card_captions[key] = cap
+            self._status_card_values[key] = val
+        col.addWidget(self.build_status_cards)
         row.addLayout(col, 1)
         self.build_art_btn = QPushButton(self.m.t('library.changeArtwork'))
         self.build_art_btn.setObjectName('glassPill')
@@ -3722,7 +3793,7 @@ class MainWindow(QMainWindow):
         self.build_rename_btn.clicked.connect(self._rename_build_game)
         row.addWidget(self.build_rename_btn, 0, Qt.AlignVCenter)
         self.build_stop_btn = QPushButton(self.m.t('build.stop'))
-        self.build_stop_btn.setObjectName('dangerOutline')
+        self.build_stop_btn.setObjectName('amberPill')
         self.build_stop_btn.setCursor(Qt.PointingHandCursor)
         self.build_stop_btn.clicked.connect(self._stop_current_build)
         row.addWidget(self.build_stop_btn, 0, Qt.AlignVCenter)
@@ -3881,6 +3952,26 @@ class MainWindow(QMainWindow):
             line = ''
         self.build_status_line.setText(line)
         self.build_status_line.setVisible(bool(line))
+        if hasattr(self, '_status_card_values'):
+            overall_now, _ = self._overall_progress()
+            if self.m.running:
+                prog_val = (f"{t('library.building')} · {int((overall_now or 0) * 100)}%"
+                            if overall_now is not None else t('library.building'))
+            elif failed is not None or self.m.failure is not None:
+                prog_val = t('queue.status.failed')
+            elif self.m.stages and all(st.state == 'done' for st in self.m.stages):
+                prog_val = t('queue.status.done')
+            else:
+                prog_val = t('queue.status.queued')
+            out_dir = self._effective_out_dir() or self.m.out_dir
+            out_val = os.path.basename(out_dir.rstrip('/\\')) if out_dir else t('build.saveDefault')
+            self._status_card_captions['target'].setText(t('section.target'))
+            self._status_card_captions['progress'].setText(t('section.progress'))
+            self._status_card_captions['output'].setText(t('build.destination'))
+            self._status_card_values['target'].setText(target)
+            self._status_card_values['progress'].setText(prog_val)
+            self._status_card_values['output'].setText(out_val or t('build.saveDefault'))
+            self._status_card_values['output'].setToolTip(out_dir or '')
         stopping = bool(getattr(self, '_stopping', False) and self.m.running)
         self.build_stop_btn.setText(t('library.stopping') if stopping else t('build.stop'))
         self.build_stop_btn.setEnabled(not stopping)
@@ -3926,9 +4017,9 @@ class MainWindow(QMainWindow):
         head.setSpacing(8)
         self.stage_badge = QLabel('')
         self.stage_badge.setStyleSheet(
-            f'background: rgba(64,214,120,0.16); color: {style.GREEN};'
-            'border: 1px solid rgba(64,214,120,0.45); border-radius: 10px;'
-            'padding: 2px 10px; font-size: 11.5px; font-weight: 700;')
+            'background: rgba(255,255,255,0.10); color: #e6e6e6;'
+            'border: none; border-radius: 10px;'
+            'padding: 3px 10px; font-size: 11.5px; font-weight: 700;')
         self.stage_badge.hide()
         head.addWidget(self.stage_badge)
         self.overall_title = QLabel(self.m.t('prog.overallTitle'))
@@ -4003,12 +4094,12 @@ class MainWindow(QMainWindow):
         hl.addWidget(self.log_toggle_btn)
         hl.addStretch(1)
         self.copy_log_btn = QPushButton(self.m.t('diag.copy'))
-        self.copy_log_btn.setObjectName('ghost')
+        self.copy_log_btn.setObjectName('glassPill')
         self.copy_log_btn.setCursor(Qt.PointingHandCursor)
         self.copy_log_btn.clicked.connect(self._copy_log)
         hl.addWidget(self.copy_log_btn)
         self.export_log_btn = QPushButton(self.m.t('log.export'))
-        self.export_log_btn.setObjectName('ghost')
+        self.export_log_btn.setObjectName('glassPill')
         self.export_log_btn.setCursor(Qt.PointingHandCursor)
         self.export_log_btn.clicked.connect(self._export_log)
         hl.addWidget(self.export_log_btn)
@@ -4017,6 +4108,7 @@ class MainWindow(QMainWindow):
         lw = QVBoxLayout(self.log_wrap)
         lw.setContentsMargins(14, 4, 14, 14)
         self.log = QPlainTextEdit()
+        self.log.setObjectName('buildLog')
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(10000)
         self.log.setPlaceholderText(self.m.t('log.placeholder'))
@@ -4267,7 +4359,7 @@ class MainWindow(QMainWindow):
 
     def _build_settings_page(self) -> QWidget:
         sbody = CenteredColumnWidget(
-            max_width=920,
+            max_width=780,
             min_h_margin=28,
             top_margin=28,
             bottom_margin=36,
@@ -4282,10 +4374,11 @@ class MainWindow(QMainWindow):
             selected=self._settings_category,
         )
         self.settings_cat_seg.changed.connect(self._on_settings_category_changed)
-        scol.addWidget(self.settings_cat_seg, 0, Qt.AlignLeft)
+        self.settings_cat_seg.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        scol.addWidget(self.settings_cat_seg)
 
         # 1. Library Card (section.library)
-        self.settings_lib_group = CardGroup(title=self.m.t('section.library'))
+        self.settings_lib_group = CardGroup(title=self.m.t('library.folders'))
         r_lib = QWidget()
         rl_lay = QHBoxLayout(r_lib)
         rl_lay.setContentsMargins(18, 13, 18, 13)
@@ -5482,8 +5575,8 @@ class MainWindow(QMainWindow):
 
         # Navigation bar texts
         self.nav_seg.set_items(
-            [('library', t('nav.library')), ('builds', t('nav.builds'))],
-            selected=self._current_page if self._current_page in ('library', 'builds') else '',
+            [('library', t('nav.library')), ('builds', t('nav.builds')), ('settings', t('nav.settings'))],
+            selected=self._current_page,
         )
         self.settings_btn.setToolTip(f"{t('nav.settings')} (Ctrl+,)")
         self.settings_btn.setAccessibleName(t('nav.settings'))
@@ -6046,7 +6139,7 @@ class MainWindow(QMainWindow):
             self.overall_title.setText(self.m.t('library.preparing'))
         else:
             self.overall_title.setText(self.m.t('prog.overallTitle'))
-        self.overall_pct.setText(f'{int(overall * 100)}%' if overall is not None else '')
+        self.overall_pct.setText(f'{int((overall or 0) * 100)}%' if stages else '')
         pct_style = (
             f'font-size: 13px; font-weight: 700; color: {style.GREEN};' if complete
             else 'font-size: 13px; font-weight: 600;')
@@ -6057,7 +6150,7 @@ class MainWindow(QMainWindow):
         total = int(getattr(self.m, 'total_stages', 0) or 0)
         current = active.id if active is not None and active.id > 0 else (
             max((st.id for st in stages if st.id > 0), default=0))
-        if complete and total > 0 and current > 0 and stages:
+        if total > 0 and current > 0 and stages:
             self.stage_badge.setText(self.m.t('prog.stageBadge', min(current, total), total))
             self.stage_badge.show()
         else:
@@ -6078,7 +6171,7 @@ class MainWindow(QMainWindow):
         has_hidden = len(visible) != len(stages) or (self.m.running and total > len(stages))
         self.show_all_steps_btn.setText(self.m.t('prog.showAllSteps'))
         self.show_all_steps_btn.setVisible(
-            bool(self.m.running and (total > 1 or len(stages) > 1)))
+            False)
         sig = tuple((st.id, st.name, st.state) for st in visible) + (single,)
         if rebuild and sig != getattr(self, '_stage_rows_sig', None):
             self._stage_rows_sig = sig
@@ -6089,11 +6182,15 @@ class MainWindow(QMainWindow):
                     w_old.hide()
                     w_old.deleteLater()
             self._stage_rows = []
+            self._stage_bars = []
             if not single:
                 for st in visible:
                     row_w = QWidget()
-                    row_w.setFixedHeight(36)
-                    r = QHBoxLayout(row_w)
+                    row_w.setFixedHeight(48)
+                    outer = QVBoxLayout(row_w)
+                    outer.setContentsMargins(0, 2, 0, 2)
+                    outer.setSpacing(4)
+                    r = QHBoxLayout()
                     r.setContentsMargins(0, 0, 0, 0)
                     r.setSpacing(12)
                     icon = StageStatusIcon(st.state)
@@ -6117,19 +6214,41 @@ class MainWindow(QMainWindow):
                     pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
                     pct.setStyleSheet('font-size: 13px;')
                     r.addWidget(pct)
+                    outer.addLayout(r)
+                    # Mini-bar per stage, indented under the stage name, fed
+                    # by the same realtime percent as the row (no new timer
+                    # except the one running stage's indeterminate shimmer).
+                    bar = SegmentedProgressBar(height=4)
+                    bar_wrap = QHBoxLayout()
+                    bar_wrap.setContentsMargins(36, 0, 56, 0)
+                    bar_wrap.addWidget(bar)
+                    outer.addLayout(bar_wrap)
                     self.stages_col.addWidget(row_w)
                     self._stage_rows.append((st, icon, detail, pct))
-        # live detail / clock / percent per row (also on the 1s tick)
-        for st, icon, detail, pct in getattr(self, '_stage_rows', []):
+                    self._stage_bars.append(bar)
+        # live detail / clock / percent / mini-bar per row (also on 1s tick)
+        bars = getattr(self, '_stage_bars', [])
+        for idx, (st, icon, detail, pct) in enumerate(getattr(self, '_stage_rows', [])):
+            if idx < len(bars):
+                if st.state == 'done':
+                    bars[idx].set_progress(1.0, [(1.0, 1.0, 'done')])
+                elif st.state == 'failed':
+                    frac = min(max(st.percent, 0.0), 100.0) / 100.0
+                    bars[idx].set_progress(frac, [(1.0, frac, 'failed')])
+                elif st.state == 'running':
+                    frac = None if st.percent <= 0 else min(st.percent, 99.0) / 100.0
+                    bars[idx].set_progress(frac, [(1.0, frac, 'running')])
+                else:
+                    bars[idx].set_progress(0.0, [(1.0, 0.0, 'pending')])
             icon.set_state(st.state)
             if st.state == 'running':
                 clock = self._clock_text(st)
                 detail.setText(' · '.join(x for x in (st.detail, clock) if x))
-                pct.setText(f'{int(st.percent)}%' if st.percent > 0 else '')
+                pct.setText(f'{int(st.percent)}%')
             elif st.state in ('done', 'failed'):
                 # Mac BuildProcessRows shows detail only on the running row
                 # while building; the finished card shows every detail.
-                detail.setText('' if self.m.running else st.detail)
+                detail.setText(st.detail)
                 pct.setText('')
             else:
                 detail.setText('')
@@ -6164,8 +6283,11 @@ class MainWindow(QMainWindow):
         self.engine_group.setVisible(expanded)
         self.engine_group.setEnabled(not running)
         self.files_group.setVisible(expanded)
-        self.destination_group.setVisible(expanded)
+        # Salida stays visible while building (disabled): where the build
+        # lands and its footer hint never disappear mid-compile.
+        self.destination_group.setVisible(True)
         self.destination_group.setEnabled(not running)
+        self.destination_group.footer_label.setVisible(True)
         self.target_group.setVisible(expanded)
         self.files_group.setEnabled(not running)
         self.target_group.setEnabled(not running)
@@ -6191,11 +6313,14 @@ class MainWindow(QMainWindow):
             self._stopping = False
         self._show_failure()
         t = self.m.t
-        self.build_btn.setToolTip(f"{t('build.start')} (Ctrl+Enter)")
+        self.build_btn.setToolTip(f"{t('build.cancel') if self.m.running else t('build.start')} (Ctrl+Enter)")
         if self.m.running:
-            self.build_btn.setText(t('library.stopping') if getattr(self, '_stopping', False) else t('build.cancel'))
-            self.build_btn.setObjectName('danger')
+            self.build_btn.setText(t('library.stopping') if getattr(self, '_stopping', False) else t('build.stop'))
+            self.build_btn.setObjectName('amberPill')
             self.build_btn.setEnabled(True)
+            out_dir = self._effective_out_dir() or self.m.out_dir
+            self.footer.setStyleSheet('')
+            self.footer.setText(t('status.output', out_dir) if out_dir else t('build.saveDefault'))
         else:
             self.build_btn.setText(t('build.start'))
             self.build_btn.setObjectName('primary')
@@ -6223,7 +6348,7 @@ class MainWindow(QMainWindow):
                 self.footer.setStyleSheet('')
                 self.footer.setText('')
 
-        self.action_group.setVisible(not self.m.running)
+        self.action_group.setVisible(True)
         if not self.m.running:
             self.running_setup.setChecked(False)
         self._refresh_build_inputs()
