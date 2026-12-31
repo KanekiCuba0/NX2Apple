@@ -45,11 +45,46 @@ jobs:
           python tools/engine.py tree --out engine-tree
           du -sh engine-tree
 
+      - name: Fetch the DmShell.app template from the upstream release
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL -o "$RUNNER_TEMP/NX2Apple-windows-x64.zip" "https://github.com/LNPANDY/NX2Apple/releases/download/v1.5.8/NX2Apple-windows-x64.zip"
+          python - <<'PY'
+          import os
+          import zipfile
+          from pathlib import Path
+
+          marker = "shell_template/DmShell.app/"
+          dest = Path("frontend-qt/shell_template/DmShell.app")
+          extracted = 0
+          with zipfile.ZipFile(os.path.join(os.environ["RUNNER_TEMP"], "NX2Apple-windows-x64.zip")) as archive:
+              for info in archive.infolist():
+                  name = info.filename.replace("\\", "/")
+                  index = name.find(marker)
+                  if index < 0:
+                      continue
+                  relative = name[index + len(marker):]
+                  if not relative or relative.endswith("/"):
+                      continue
+                  parts = Path(relative).parts
+                  if ".." in parts:
+                      raise SystemExit(f"Unsafe path in upstream release zip: {name}")
+                  target = dest.joinpath(*parts)
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(archive.read(info))
+                  extracted += 1
+          if not extracted:
+              raise SystemExit(f"No {marker} files found in the upstream release zip")
+          print(f"Extracted {extracted} DmShell.app template files to {dest}")
+          PY
+          test -f frontend-qt/shell_template/DmShell.app/DmShell
+          test -f frontend-qt/shell_template/DmShell.app/Info.plist
+
       - name: Build the app (PyInstaller, windowed)
         working-directory: frontend-qt
         shell: bash
         run: |
-          mkdir -p shell_template
           pyinstaller --noconfirm --clean --windowed \
             --name "NX2Apple" \
             --icon "nspb_qt/assets/app_icon.ico" \
@@ -85,6 +120,8 @@ jobs:
           cp -r ../wheels "NX2Apple/wheels"
           python ../../tools/engine.py tree-manifest --out ../../engine-tree
           cp -r ../../engine-tree "NX2Apple/engine"
+          test -f NX2Apple/_internal/shell_template/DmShell.app/DmShell
+          test -f NX2Apple/_internal/shell_template/DmShell.app/Info.plist
           powershell -Command "Compress-Archive -Path 'NX2Apple' -DestinationPath '../NX2Apple-windows-x64.zip'"
           ls -lh ../NX2Apple-windows-x64.zip
 
