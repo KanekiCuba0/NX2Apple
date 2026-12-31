@@ -4008,35 +4008,46 @@ class MainWindow(QMainWindow):
             self.build_icon.set_icon(QPixmap(art) if art else None)
 
     def _build_stages_card(self) -> CardGroup:
+        # ProgressCard.swift, element for element: header row (stage badge,
+        # "Progreso total", SHORT 200px segmented amber bar on the right,
+        # 42px percent), divider, then one row per stage. No full-width bar
+        # anywhere; done rows have no bar at all.
         grp = CardGroup(title=self.m.t('section.progress'))
         wrap = QWidget()
         col = QVBoxLayout(wrap)
-        col.setContentsMargins(16, 16, 16, 16)
-        col.setSpacing(16)
+        col.setContentsMargins(18, 12, 18, 12)
+        col.setSpacing(0)
         head = QHBoxLayout()
-        head.setSpacing(8)
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(12)
         self.stage_badge = QLabel('')
         self.stage_badge.setStyleSheet(
-            'background: rgba(255,255,255,0.10); color: #e6e6e6;'
-            'border: none; border-radius: 10px;'
-            'padding: 3px 10px; font-size: 11.5px; font-weight: 700;')
+            'background: rgba(255,255,255,0.08); color: #f2f2f2;'
+            'border: 1px solid rgba(255,255,255,0.14); border-radius: 11px;'
+            'padding: 4px 10px; font-size: 12px; font-weight: 700;')
         self.stage_badge.hide()
         head.addWidget(self.stage_badge)
         self.overall_title = QLabel(self.m.t('prog.overallTitle'))
-        self.overall_title.setStyleSheet('font-size: 13px; font-weight: 600;')
+        self.overall_title.setStyleSheet(
+            f'font-size: 13px; font-weight: 600; color: {style.MUTED};')
         head.addWidget(self.overall_title)
         head.addStretch(1)
+        self.overall_bar = SegmentedProgressBar(height=7)
+        self.overall_bar.setFixedWidth(200)  # ProgressCard: .frame(width: 200)
+        head.addWidget(self.overall_bar)
         self.overall_pct = QLabel('')
-        self.overall_pct.setStyleSheet('font-size: 13px; font-weight: 600;')
+        self.overall_pct.setFixedWidth(42)
+        self.overall_pct.setStyleSheet('font-size: 13px; font-weight: 700;')
         self.overall_pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         head.addWidget(self.overall_pct)
-        head_wrap = QVBoxLayout()
-        head_wrap.setContentsMargins(0, 0, 0, 0)
-        head_wrap.setSpacing(8)
-        head_wrap.addLayout(head)
-        self.overall_bar = SegmentedProgressBar()
-        head_wrap.addWidget(self.overall_bar)
-        col.addLayout(head_wrap)
+        col.addLayout(head)
+        self._stages_head_divider = QFrame()
+        self._stages_head_divider.setObjectName('divider')
+        self._stages_head_divider.setFixedHeight(1)
+        div_wrap = QHBoxLayout()
+        div_wrap.setContentsMargins(16, 12, 0, 0)
+        div_wrap.addWidget(self._stages_head_divider)
+        col.addLayout(div_wrap)
         self.preparing = QLabel(self.m.t('library.preparing'))
         self.preparing.setObjectName('muted')
         col.addWidget(self.preparing)
@@ -6133,12 +6144,10 @@ class MainWindow(QMainWindow):
         single = len(stages) == 1
         active = next((st for st in reversed(stages) if st.state == 'running'), None)
         complete = bool(stages) and all(st.state == 'done' for st in stages) and not self.m.running
-        if single and active is not None:
-            self.overall_title.setText(active.name)
-        elif not stages:
-            self.overall_title.setText(self.m.t('library.preparing'))
-        else:
-            self.overall_title.setText(self.m.t('prog.overallTitle'))
+        self.overall_title.setText(self.m.t('prog.overallTitle'))
+        self.overall_bar.setVisible(bool(stages))
+        self.overall_pct.setVisible(bool(stages))
+        self._stages_head_divider.setVisible(bool(stages))
         self.overall_pct.setText(f'{int((overall or 0) * 100)}%' if stages else '')
         pct_style = (
             f'font-size: 13px; font-weight: 700; color: {style.GREEN};' if complete
@@ -6146,12 +6155,21 @@ class MainWindow(QMainWindow):
         if getattr(self, '_overall_pct_style', None) != pct_style:
             self._overall_pct_style = pct_style
             self.overall_pct.setStyleSheet(pct_style)  # setStyleSheet repolishes every call
-        self.overall_bar.set_progress(overall, [] if single else segments, complete=complete)
+        self.overall_bar.set_progress(overall, segments, complete=complete)
         total = int(getattr(self.m, 'total_stages', 0) or 0)
         current = active.id if active is not None and active.id > 0 else (
             max((st.id for st in stages if st.id > 0), default=0))
         if total > 0 and current > 0 and stages:
             self.stage_badge.setText(self.m.t('prog.stageBadge', min(current, total), total))
+            badge_color = style.GREEN if complete else '#f2f2f2'
+            badge_style = (
+                'background: rgba(255,255,255,0.08);'
+                f' color: {badge_color};'
+                'border: 1px solid rgba(255,255,255,0.14); border-radius: 11px;'
+                'padding: 4px 10px; font-size: 12px; font-weight: 700;')
+            if getattr(self, '_badge_style', None) != badge_style:
+                self._badge_style = badge_style
+                self.stage_badge.setStyleSheet(badge_style)
             self.stage_badge.show()
         else:
             self.stage_badge.hide()
@@ -6183,63 +6201,58 @@ class MainWindow(QMainWindow):
                     w_old.deleteLater()
             self._stage_rows = []
             self._stage_bars = []
-            if not single:
-                for st in visible:
-                    row_w = QWidget()
-                    row_w.setFixedHeight(48)
-                    outer = QVBoxLayout(row_w)
-                    outer.setContentsMargins(0, 2, 0, 2)
-                    outer.setSpacing(4)
-                    r = QHBoxLayout()
-                    r.setContentsMargins(0, 0, 0, 0)
-                    r.setSpacing(12)
-                    icon = StageStatusIcon(st.state)
-                    r.addWidget(icon)
-                    name = QLabel(st.name)
-                    name.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
-                    if st.state == 'pending':
-                        name.setStyleSheet(f'color: {style.FAINT}; font-size: 13px;')
-                    elif st.state == 'done':
-                        name.setStyleSheet(f'color: {style.MUTED}; font-size: 13px;')
-                    else:
-                        name.setStyleSheet('font-size: 13px; font-weight: 500;')
-                    r.addWidget(name)
-                    detail = ElidedLabel('', elide_mode=Qt.ElideMiddle,
-                                         alignment=Qt.AlignRight | Qt.AlignVCenter)
-                    detail.setObjectName('muted')
-                    detail.setStyleSheet('font-size: 12px;')
-                    r.addWidget(detail, 1)
-                    pct = QLabel('')
-                    pct.setFixedWidth(44)
-                    pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-                    pct.setStyleSheet('font-size: 13px;')
-                    r.addWidget(pct)
-                    outer.addLayout(r)
-                    # Mini-bar per stage, indented under the stage name, fed
-                    # by the same realtime percent as the row (no new timer
-                    # except the one running stage's indeterminate shimmer).
-                    bar = SegmentedProgressBar(height=4)
-                    bar_wrap = QHBoxLayout()
-                    bar_wrap.setContentsMargins(36, 0, 56, 0)
-                    bar_wrap.addWidget(bar)
-                    outer.addLayout(bar_wrap)
-                    self.stages_col.addWidget(row_w)
-                    self._stage_rows.append((st, icon, detail, pct))
-                    self._stage_bars.append(bar)
-        # live detail / clock / percent / mini-bar per row (also on 1s tick)
+            for idx_row, st in enumerate(visible):
+                if idx_row > 0:
+                    div = QFrame()
+                    div.setObjectName('divider')
+                    div.setFixedHeight(1)
+                    div_row = QHBoxLayout()
+                    div_row.setContentsMargins(16, 0, 0, 0)
+                    div_row.addWidget(div)
+                    div_w = QWidget()
+                    div_w.setLayout(div_row)
+                    self.stages_col.addWidget(div_w)
+                row_w = QWidget()
+                row_w.setFixedHeight(44)  # 12px vertical padding around the row
+                r = QHBoxLayout(row_w)
+                r.setContentsMargins(0, 0, 0, 0)
+                r.setSpacing(12)
+                icon = StageStatusIcon(st.state)
+                r.addWidget(icon)
+                name = QLabel(st.name)
+                name.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+                name.setStyleSheet('font-size: 14px;')
+                r.addWidget(name)
+                detail = ElidedLabel('', elide_mode=Qt.ElideMiddle,
+                                     alignment=Qt.AlignRight | Qt.AlignVCenter)
+                detail.setObjectName('muted')
+                detail.setStyleSheet('font-size: 12.5px;')
+                r.addWidget(detail, 1)
+                # Only the running stage carries a bar in Mac: a SHORT 92px
+                # amber capsule growing left to right, then its percent.
+                # Done/pending rows end at their detail -- no white line.
+                bar = SegmentedProgressBar(height=6)
+                bar.setFixedWidth(92)  # ProgressCard: .frame(width: 92)
+                bar.setVisible(st.state == 'running')
+                r.addWidget(bar)
+                pct = QLabel('')
+                pct.setFixedWidth(40)
+                pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                pct.setStyleSheet(f'font-size: 13px; font-weight: 700; color: {style.MUTED};')
+                pct.setVisible(st.state == 'running')
+                r.addWidget(pct)
+                self.stages_col.addWidget(row_w)
+                self._stage_rows.append((st, icon, detail, pct))
+                self._stage_bars.append(bar)
+        # live detail / clock / percent / running bar per row (also on 1s tick)
         bars = getattr(self, '_stage_bars', [])
         for idx, (st, icon, detail, pct) in enumerate(getattr(self, '_stage_rows', [])):
             if idx < len(bars):
-                if st.state == 'done':
-                    bars[idx].set_progress(1.0, [(1.0, 1.0, 'done')])
-                elif st.state == 'failed':
-                    frac = min(max(st.percent, 0.0), 100.0) / 100.0
-                    bars[idx].set_progress(frac, [(1.0, frac, 'failed')])
-                elif st.state == 'running':
+                bars[idx].setVisible(st.state == 'running')
+                pct.setVisible(st.state == 'running')
+                if st.state == 'running':
                     frac = None if st.percent <= 0 else min(st.percent, 99.0) / 100.0
                     bars[idx].set_progress(frac, [(1.0, frac, 'running')])
-                else:
-                    bars[idx].set_progress(0.0, [(1.0, 0.0, 'pending')])
             icon.set_state(st.state)
             if st.state == 'running':
                 clock = self._clock_text(st)

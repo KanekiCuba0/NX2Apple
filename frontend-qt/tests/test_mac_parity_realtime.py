@@ -204,7 +204,9 @@ class MacParityUiTests(unittest.TestCase):
                 self.assertTrue(parts['radio_mode'])
                 self.assertFalse(parts['radio'].isHidden())
                 self.assertTrue(parts['check'].isHidden())
-            # Status cards under the build title + mini-bar per stage.
+            # Status cards + ProgressCard.swift bars: short amber bar on the
+            # right of the header (200px) and of the running row only (92px);
+            # done/pending rows carry no bar (no white full-width lines).
             m.base_path = str(Path(td) / 'Game.nsp')
             m.out_dir = str(Path(td) / 'out')
             m.total_stages = 3
@@ -216,7 +218,13 @@ class MacParityUiTests(unittest.TestCase):
             m.running = True
             w._refresh_stages()
             self.assertEqual(len(w._stage_bars), len(w._stage_rows))
-            self.assertTrue(all(b.height() == 4 for b in w._stage_bars))
+            self.assertEqual(w.overall_bar.width(), 200)
+            self.assertEqual(w.overall_bar.height(), 7)
+            self.assertTrue(all(b.width() == 92 and b.height() == 6
+                                for b in w._stage_bars))
+            self.assertTrue(w._stage_bars[0].isHidden())   # done: no bar
+            self.assertFalse(w._stage_bars[1].isHidden())  # running: 92px bar
+            self.assertTrue(w._stage_bars[2].isHidden())   # pending: no bar
             self.assertAlmostEqual(w._stage_bars[1]._value, 0.5)
             self.assertTrue(all(w._status_card_values[k].text()
                                 for k in ('target', 'progress', 'output')))

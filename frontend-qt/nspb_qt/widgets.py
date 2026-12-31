@@ -1884,7 +1884,10 @@ class DropOverlayWidget(QWidget):
 # ---------------------------------------------------------------- build progress (Mac BuildProcessCard / BuildMetadataHero)
 
 class SegmentedProgressBar(QWidget):
-    """LauncherProgressBar: one 8px rounded track split into weighted stage segments.
+    """LauncherProgressBar (Typography.swift): amber (LauncherPalette.building
+    = statusWarning) fill on an ink-12% track, growing left to right inside
+    a SHORT fixed-width track on the right of its row (200px overall, 92px
+    per running stage in ProgressCard.swift) -- never white, never full width.
 
     segments: list of (weight, fraction|None, state). fraction None on the running
     segment renders the calm indeterminate shimmer Mac shows while a stage counts
@@ -1941,19 +1944,17 @@ class SegmentedProgressBar(QWidget):
         self.update()
 
     def paintEvent(self, _event) -> None:
-        # LauncherProgressBar segmentedBody, pixel for pixel: 2px gaps between
-        # weighted stage segments, radius 2, track ink 12%, fill textPrimary
-        # (white 90%) while building, amber when complete, red on the failed
-        # segment, diagonal barber-pole stripes on an indeterminate segment.
+        # LauncherProgressBar pixel for pixel: tint = LauncherPalette.building
+        # (statusWarning amber) always, track ink 12%, segmented radius 2 with
+        # 2px gaps, single bar a capsule, red on the failed segment, diagonal
+        # barber-pole stripes on an indeterminate segment.
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         w, h = float(self.width()), float(self.height())
         if w <= 0:
             return
-        track = QColor(255, 255, 255, 31)
-        tint = QColor(255, 255, 255, 230)
-        if self._complete:
-            tint = QColor(style.AMBER)
+        track = QColor(255, 255, 255, 31)  # ink 12%
+        tint = QColor(style.AMBER)  # LauncherPalette.building, even when complete
         segments = self._segments if len(self._segments) > 1 else [
             (1.0, self._value, 'failed' if any(s == 'failed' for _w, _f, s in self._segments) else 'running')]
         spacing = 2.0
@@ -1964,7 +1965,8 @@ class SegmentedProgressBar(QWidget):
             seg_w = max(2.0, usable * max(0.1, wt) / total_w)
             rect = QRectF(x, 0, seg_w, h)
             path = QPainterPath()
-            path.addRoundedRect(rect, 2, 2)
+            radius = 2 if len(segments) > 1 else h / 2  # segmented 2, single capsule
+            path.addRoundedRect(rect, radius, radius)
             p.save()
             p.setClipPath(path)
             p.setPen(Qt.NoPen)
@@ -2006,14 +2008,15 @@ class SegmentedProgressBar(QWidget):
 
 
 class StageStatusIcon(QWidget):
-    """BuildProcessRows leading slot (20px): spinner / checkmark.circle.fill /
-    xmark.octagon.fill / circle, as in SwiftUI."""
+    """ProgressCard.swift leading slot: 14px wide; running = small spinner,
+    otherwise a 7px dot in the state colour (done green, failed red,
+    pending tertiary). No checkmark circle."""
 
     def __init__(self, state: str = 'pending', parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._state = state
         self._angle = 0
-        self.setFixedSize(20, 20)
+        self.setFixedSize(14, 14)
         from PySide6.QtCore import QTimer
         self._timer = QTimer(self)
         self._timer.setInterval(50)
@@ -2046,49 +2049,21 @@ class StageStatusIcon(QWidget):
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        c = QPointF(10, 10)
-        r = 7.5
-        if self._state == 'done':
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(style.GREEN))
-            p.drawEllipse(c, r, r)
-            pen = QPen(QColor(10, 26, 16), 1.8)
-            pen.setCapStyle(Qt.RoundCap)
-            pen.setJoinStyle(Qt.RoundJoin)
-            p.setPen(pen)
-            p.drawLine(QPointF(6.4, 10.2), QPointF(9.0, 12.8))
-            p.drawLine(QPointF(9.0, 12.8), QPointF(13.8, 7.4))
-        elif self._state == 'failed':
-            import math
-            path = QPainterPath()
-            for i in range(8):
-                a = math.radians(22.5 + i * 45)
-                pt = QPointF(c.x() + r * math.cos(a), c.y() + r * math.sin(a))
-                path.moveTo(pt) if i == 0 else path.lineTo(pt)
-            path.closeSubpath()
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(style.RED))
-            p.drawPath(path)
-            pen = QPen(QColor(255, 255, 255), 1.8)
-            pen.setCapStyle(Qt.RoundCap)
-            p.setPen(pen)
-            p.drawLine(QPointF(7.2, 7.2), QPointF(12.8, 12.8))
-            p.drawLine(QPointF(12.8, 7.2), QPointF(7.2, 12.8))
-        elif self._state == 'running':
-            pen = QPen(QColor(255, 255, 255, 64), 2.0)
+        c = QPointF(7, 7)
+        if self._state == 'running':
+            pen = QPen(QColor(255, 255, 255, 64), 1.8)
             p.setPen(pen)
             p.setBrush(Qt.NoBrush)
-            p.drawEllipse(c, r - 1, r - 1)
-            pen = QPen(QColor(style.ACCENT), 2.0)
+            p.drawEllipse(c, 5.5, 5.5)
+            pen = QPen(QColor(255, 255, 255, 200), 1.8)
             pen.setCapStyle(Qt.RoundCap)
             p.setPen(pen)
-            p.drawArc(QRectF(c.x() - r + 1, c.y() - r + 1, (r - 1) * 2, (r - 1) * 2),
-                      int((90 - self._angle) * 16), int(-110 * 16))
+            p.drawArc(QRectF(1.5, 1.5, 11, 11), int((90 - self._angle) * 16), int(-110 * 16))
         else:
-            pen = QPen(QColor(255, 255, 255, 102), 1.4)
-            p.setPen(pen)
-            p.setBrush(Qt.NoBrush)
-            p.drawEllipse(c, r - 0.7, r - 0.7)
+            color = {'done': style.GREEN, 'failed': style.RED}.get(self._state, style.FAINT)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(color))
+            p.drawEllipse(c, 3.5, 3.5)  # 7px dot, centred in the 14px slot
 
 
 class BuildIconReveal(QWidget):
